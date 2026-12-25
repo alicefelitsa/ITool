@@ -1,0 +1,7 @@
+.sdk/
+**/bin/
+**/obj/
+dist/
+layout.png
+zoomed.png
+controls.png

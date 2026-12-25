@@ -1,0 +1,87 @@
+using ITool;
+using ImageMagick;
+using System.IO;
+using System.Windows.Media.Imaging;
+using System.Windows.Media;
+using System.Diagnostics;
+
+static class ReleaseCases
+{
+    public static void Run(string root,Action<bool,string> check)
+    {
+        string folder=Directory.CreateDirectory(Path.Combine(root,"验收 数据 🖼")).FullName;
+        string files=Directory.CreateDirectory(Path.Combine(folder,"生成")).FullName;
+        string sample=Path.Combine(folder,"源 图.png");
+        using(var image=new MagickImage(MagickColors.White,173,119))
+        {
+            new ImageMagick.Drawing.Drawables().FillColor(MagickColors.Blue).Rectangle(0,0,50,40)
+                .FillColor(MagickColors.Red).Rectangle(110,60,172,118).Draw(image);
+            image.Write(sample);
+        }
+        var formats=new Dictionary<string,MagickFormat> {["JPG"]=MagickFormat.Jpeg,["PNG"]=MagickFormat.Png,
+            ["WEBP"]=MagickFormat.WebP,["TIFF"]=MagickFormat.Tiff,["ICO"]=MagickFormat.Ico,["BMP"]=MagickFormat.Bmp};
+        foreach(string from in formats.Keys)
+        {
+            string input=Processor.Save(sample,[],new Output(from,92),folder);
+            byte[] source=File.ReadAllBytes(input);
+            foreach(var (to,format) in formats)
+            {
+                var output=new Output(to,87,false);
+                Edit[] edits=[new Crop(1,2,160,110),new Resize(0,0,50),new ITool.Transform("right")];
+                var preview=Processor.View(input,edits,output);
+                var dest=Processor.Save(input,edits,output,files);
+                using var saved=new MagickImage(dest);
+                check(saved.Width==55&&saved.Height==80&&saved.Format==format&&
+                    preview.Bytes==new FileInfo(dest).Length&&preview.Bitmap.PixelWidth==55&&preview.Bitmap.PixelHeight==80,
+                    $"matrix {from} -> {to} dimensions codec bytes");
+                if(to!="WEBP")
+                {
+                    using var stream=File.OpenRead(dest);
+                    var frame=BitmapDecoder.Create(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
+                    var converted=new FormatConvertedBitmap(frame,PixelFormats.Bgra32,null,0);
+                    var pixel=new byte[4];
+                    converted.CopyPixels(new System.Windows.Int32Rect(49,5,1,1),pixel,4,0);
+                    check(frame.PixelWidth==55&&frame.PixelHeight==80&&pixel[0]>170&&pixel[2]<85&&pixel[3]==255,
+                        $"Windows decoder {from} -> {to} blue corner");
+                }
+            }
+            check(source.SequenceEqual(File.ReadAllBytes(input)),"matrix unchanged input "+from);
+        }
+        string oriented=Path.Combine(folder,"方向.JPEG");
+        using(var im=new MagickImage(sample))
+        {
+            var exif=new ExifProfile();
+            exif.SetValue(ExifTag.Orientation,(ushort)6);
+            im.SetProfile(exif);
+            im.Orientation=Orientation.RightTop;
+            im.Write(oriented);
+        }
+        using(var probe=new MagickImage(oriented))
+            check(probe.Orientation==Orientation.RightTop,"EXIF orientation tag recorded");
+        var view=Processor.View(oriented,[]);
+        check(view.Bitmap.PixelWidth==119&&view.Bitmap.PixelHeight==173,"EXIF portrait preview");
+        var rotated=Processor.Save(oriented,[new Resize(0,100)],new Output(Output.Original,96),files);
+        using(var im=new MagickImage(rotated))
+            check(im.Width==69&&im.Height==100&&im.GetExifProfile()==null,"EXIF normalized once on export");
+
+        var boundary=Processor.View(sample,[new Crop(0,0,45,45),new Resize(0,0,70)]);
+        check(boundary.Bitmap.PixelWidth==32&&boundary.Bitmap.PixelHeight==32,"45 px at 70 percent rounds to 32");
+        var rng=new Random(406);
+        var watch=Stopwatch.StartNew();
+        for(int i=0;i<120;i++)
+        {
+            int w=rng.Next(1,174),h=rng.Next(1,120);
+            int x=rng.Next(174-w),y=rng.Next(120-h),percent=rng.Next(1,101);
+            var result=Processor.Save(sample,[new Crop(x,y,w,h),new Resize(0,0,percent)],new Output("PNG",95),files);
+            var info=new MagickImageInfo(result);
+            long W=Math.Max(1,(long)Math.Round(w*percent/100m)),H=Math.Max(1,(long)Math.Round(h*percent/100m));
+            check(info.Width==W&&info.Height==H,$"repeat {i+1} {w}x{h} at {percent}% want {W}x{H} got {info.Width}x{info.Height}");
+        }
+        Console.WriteLine($"120 repeated exports {watch.ElapsedMilliseconds} ms");
+        var locked=Path.Combine(folder,"禁止写入");
+        File.WriteAllText(locked,"unchanged");
+        try { Processor.Save(sample,[],new Output("PNG",75),locked);throw new Exception("accepted file as destination"); }
+        catch(IOException){check(File.ReadAllText(locked)=="unchanged","failed destination left intact");}
+        check(!Directory.EnumerateFiles(folder,"*.tmp",SearchOption.AllDirectories).Any(),"no temporary files after matrix");
+    }
+}

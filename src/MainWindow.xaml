@@ -1,0 +1,302 @@
+<Window x:Class="ITool.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="ITool" Width="1160" Height="780" MinWidth="890" MinHeight="590" WindowStartupLocation="CenterScreen" FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="{StaticResource Ink}" AllowDrop="True" Drop="Dropped" PreviewKeyDown="Keys" UseLayoutRounding="True">
+ <Window.Resources>
+  <SolidColorBrush x:Key="SizeDecrease" Color="#15803D"/>
+  <SolidColorBrush x:Key="SizeIncrease" Color="#C62828"/>
+  <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="BarHeight">36</sys:Double>
+ </Window.Resources>
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="30" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="16" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
+ <Grid Name="WindowFrame">
+ <DockPanel>
+  <Grid DockPanel.Dock="Top" Name="TitleBar" Height="{StaticResource BarHeight}" Background="#E3E9F8">
+   <Grid.Resources>
+    <Style x:Key="CaptionButton" TargetType="Button">
+     <Setter Property="Width" Value="46"/>
+     <Setter Property="Height" Value="{StaticResource BarHeight}"/>
+     <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+     <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+     <Setter Property="FontSize" Value="10"/>
+     <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+     <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip,RelativeSource={RelativeSource Self}}"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Face" Background="Transparent">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#D3DDF2"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#C3CFE9"/></Trigger>
+         <MultiTrigger>
+          <MultiTrigger.Conditions>
+           <Condition Property="Tag" Value="Close"/><Condition Property="IsMouseOver" Value="True"/>
+          </MultiTrigger.Conditions>
+          <Setter TargetName="Face" Property="Background" Value="#C42B1C"/>
+          <Setter Property="Foreground" Value="White"/>
+         </MultiTrigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Grid.Resources>
+   <StackPanel Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+    <Border Name="TitleIcon" Background="{StaticResource Accent}" Width="20" Height="20" CornerRadius="5">
+     <Path Fill="White" Stretch="Uniform" Width="14" Data="M0,19 L8,6 13,13 17,8 24,19 Z M18,1 A2.6,2.6 0 1 1 17.99,1Z"/>
+    </Border>
+    <TextBlock Text="{Binding Title,RelativeSource={RelativeSource AncestorType=Window}}" FontSize="14" FontFamily="Segoe UI" Margin="8,0,0,0" VerticalAlignment="Center"/>
+   </StackPanel>
+   <Border Height="1" Background="#CBD5EB" VerticalAlignment="Bottom"/>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <Button Name="MinimizeButton" Style="{StaticResource CaptionButton}" ToolTip="最小化" Content="&#xE921;" Click="MinimizeWindow"/>
+    <Button Name="MaximizeButton" Click="ToggleMaximize">
+     <Button.Style>
+      <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+       <Setter Property="Content" Value="&#xE922;"/><Setter Property="ToolTip" Value="最大化"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding WindowState,RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+         <Setter Property="Content" Value="&#xE923;"/><Setter Property="ToolTip" Value="还原"/>
+        </DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Button.Style>
+    </Button>
+    <Button Name="CloseButton" Style="{StaticResource CaptionButton}" Tag="Close" ToolTip="关闭" Content="&#xE8BB;" Click="CloseWindow"/>
+   </StackPanel>
+  </Grid>
+  <Border Name="StatusBar" DockPanel.Dock="Bottom" Height="{StaticResource BarHeight}" Padding="17,0" Background="#F9FAFD" BorderBrush="#E4E8F1" BorderThickness="0,1,0,0">
+   <DockPanel>
+    <TextBlock DockPanel.Dock="Right" Name="SizeChange" Margin="8,0,0,0" VerticalAlignment="Center"
+               FontWeight="SemiBold" Visibility="Collapsed" ToolTip="与原文件大小相比，按实际字节数计算"/>
+    <TextBlock DockPanel.Dock="Right" Name="SizeEstimate" Foreground="{StaticResource Accent}" FontWeight="SemiBold" Margin="14,0,0,0" VerticalAlignment="Center"/>
+    <TextBlock DockPanel.Dock="Right" Name="Info" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+    <TextBlock Name="Status" Text="就绪" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+   </DockPanel>
+  </Border>
+  <DockPanel Name="Workspace">
+   <Grid Name="TopToolbar" DockPanel.Dock="Top" Height="50" Background="White">
+    <Grid.Resources>
+     <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="12,0"/>
+     </Style>
+    </Grid.Resources>
+    <Border Height="1" Background="#E4E8F1" VerticalAlignment="Bottom"/>
+    <DockPanel Margin="12,0,18,0">
+     <Button Name="AddImages" DockPanel.Dock="Left" Content="＋  添加图片" Click="Open" Background="{StaticResource Accent}" Foreground="White" FontWeight="SemiBold"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Content="撤销" Click="Undo" Name="Back"/><Button Content="重做" Click="Redo" Name="Forward" Margin="5,0,18,0"/><Button Content="查看原图" Click="Compare" Name="Original"/><Button Name="ResetButton" Content="重置操作" Click="Reset" Margin="5,0,0,0"/>
+     </StackPanel>
+    </DockPanel>
+   </Grid>
+   <DockPanel Width="186" DockPanel.Dock="Left" Margin="12,16,12,12">
+    <ListBox DockPanel.Dock="Top" BorderThickness="0" Name="Tools" SelectedIndex="0" SelectionChanged="SwitchTool" FontSize="14">
+    <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="&#xE740;" Margin="0,0,13,0"/><TextBlock Text="调整尺寸"/></StackPanel></ListBoxItem><ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="&#xE7A8;" Margin="0,0,13,0"/><TextBlock Text="图片裁剪"/></StackPanel></ListBoxItem><ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="&#xE8AB;" Margin="0,0,13,0"/><TextBlock Text="格式转换"/></StackPanel></ListBoxItem><ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="&#xE75C;" Margin="0,0,13,0"/><TextBlock Text="去除背景"/></StackPanel></ListBoxItem>
+     <ListBoxItem><StackPanel Orientation="Horizontal"><TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Text="&#xE790;" Margin="0,0,13,0"/><TextBlock Text="去除水印"/></StackPanel></ListBoxItem>
+    </ListBox>
+    <Separator DockPanel.Dock="Top" Margin="5,17,5,14" Background="#E4E8F1"/>
+    <DockPanel DockPanel.Dock="Top" Margin="6,0,2,6">
+     <CheckBox DockPanel.Dock="Right" Name="SelectAllButton" Content="全选" Checked="ToggleAll" Unchecked="ToggleAll" VerticalAlignment="Center" FontSize="12"/>
+     <TextBlock Name="Count" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </DockPanel>
+    <UniformGrid Columns="2" DockPanel.Dock="Bottom" Margin="0,8,0,0"><Button Name="RemoveImage" Content="移除" Click="RemoveFile" Margin="0,0,4,0"/><Button Name="ClearQueue" Content="清空" Click="ClearFiles" Margin="4,0,0,0"/></UniformGrid>
+    <ListBox Name="Queue" Tag="Visible" SelectionMode="Single" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectFile">
+     <ListBox.ItemTemplate>
+      <DataTemplate>
+       <DockPanel>
+        <CheckBox IsChecked="{Binding IsChecked,Mode=TwoWay}"
+                  Visibility="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}"
+                  Focusable="False" ToolTip="勾选或取消勾选" AutomationProperties.Name="{Binding Name}"/>
+        <TextBlock Text="{Binding Name}" ToolTip="{Binding FullName}" TextTrimming="CharacterEllipsis"
+                   VerticalAlignment="Center" Background="Transparent"/>
+       </DockPanel>
+      </DataTemplate>
+     </ListBox.ItemTemplate>
+    </ListBox>
+   </DockPanel>
+   <DockPanel DockPanel.Dock="Right" Width="242" Margin="19,20,19,16">
+    <DockPanel.Resources>
+     <Style TargetType="RadioButton">
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Margin" Value="2,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Template">
+       <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+         <Border Name="Surface" CornerRadius="7" Background="#EFF2F8">
+          <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+         </Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#E1E6F8"/></Trigger>
+          <Trigger Property="IsChecked" Value="True">
+           <Setter TargetName="Surface" Property="Background" Value="{StaticResource Accent}"/>
+           <Setter Property="Foreground" Value="White"/>
+           <Setter Property="FontWeight" Value="SemiBold"/>
+          </Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".75"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </Setter.Value>
+      </Setter>
+     </Style>
+    </DockPanel.Resources>
+    <StackPanel DockPanel.Dock="Bottom">
+     <Separator Background="#E4E8F1" Margin="0,10"/>
+     <DockPanel>
+      <TextBlock Text="导出格式" VerticalAlignment="Center" Margin="0,0,18,0"/>
+      <ComboBox Name="Format" SelectionChanged="FormatChanged"/>
+     </DockPanel>
+     <TextBlock Name="Warning" Foreground="#98611B" Margin="0,6,0,0" TextWrapping="Wrap"/>
+     <Button Content="导出当前图片" Click="Export" Style="{StaticResource Primary}" Name="Single" Margin="0,12,0,0"/><Button Content="批量导出" Click="Export" Name="Batch" Margin="0,7,0,0" MinHeight="36"/>
+    </StackPanel>
+    <ScrollViewer Name="ParameterScroll" VerticalScrollBarVisibility="Auto">
+     <StackPanel>
+      <DockPanel Margin="0,0,0,12">
+       <TextBlock DockPanel.Dock="Right" Name="Steps" Foreground="{StaticResource Muted}" VerticalAlignment="Center"
+                  ToolTip="当前图片已应用的编辑步数。导出时每张图片保留各自的编辑结果。"/>
+       <TextBlock Name="Heading" FontWeight="Bold" FontSize="18"/>
+      </DockPanel>
+      <StackPanel Name="Sizing">
+       <UniformGrid Columns="2" Margin="-2,0">
+        <RadioButton Name="PixelMode" Content="像素尺寸" IsChecked="True" Checked="ModeChanged"/>
+        <RadioButton Name="PercentMode" Content="百分比缩放" Checked="ModeChanged"/>
+       </UniformGrid>
+       <StackPanel Name="Dimensions">
+        <TextBlock Style="{StaticResource Label}" Text="宽度 × 高度（像素）"/><UniformGrid Columns="2"><TextBox x:Name="W" Margin="0,0,4,0" TextChanged="Fields"/><TextBox x:Name="H" Margin="4,0,0,0" TextChanged="Fields"/></UniformGrid>
+        <CheckBox Name="Ratio" IsChecked="True" Content="锁定宽高比" Margin="0,9" ToolTip="按最后修改的宽度或高度，逐张等比缩放。" Checked="LockChanged" Unchecked="LockChanged"/>
+        <UniformGrid Columns="3"><Button Content="800" Click="Preset" Margin="2" Padding="5,8"/><Button Content="1280" Click="Preset" Margin="2" Padding="5,8"/><Button Content="1920" Click="Preset" Margin="2" Padding="5,8"/></UniformGrid>
+       </StackPanel>
+       <StackPanel Name="Scaling">
+        <DockPanel Margin="0,14,0,4">
+         <TextBlock DockPanel.Dock="Right" Text="%" VerticalAlignment="Center" Margin="3,0,0,0"/>
+         <TextBox DockPanel.Dock="Right" Name="PercentValue" Width="68" AutomationProperties.Name="缩放比例" TextAlignment="Center"
+                  Padding="3,0" VerticalContentAlignment="Center" ToolTip="精确输入 1 到 100 的整数"/>
+         <TextBlock Text="缩放比例" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+        </DockPanel>
+        <Slider Name="Percent" Orientation="Horizontal" Minimum="1" Maximum="100" Value="100"
+                SmallChange="1" LargeChange="10" AutomationProperties.Name="缩放比例（百分比）"/>
+       </StackPanel>
+      </StackPanel>
+      <StackPanel Name="Cropping">
+       <UniformGrid Name="Aspect" ToolTip="点击文件名切换图片，每张图片单独保留裁剪框。" Rows="2" Columns="3" Margin="-2,-2">
+        <RadioButton Content="自由裁剪" IsChecked="True" Checked="AspectChanged" Margin="2"/>
+        <RadioButton Content="1 : 1" Checked="AspectChanged" Margin="2"/>
+        <RadioButton Content="4 : 3" Checked="AspectChanged" Margin="2"/>
+        <RadioButton Content="16 : 9" Checked="AspectChanged" Margin="2"/>
+        <RadioButton Content="3 : 4" Checked="AspectChanged" Margin="2"/>
+        <RadioButton Content="9 : 16" Checked="AspectChanged" Margin="2"/>
+       </UniformGrid>
+       <TextBlock Style="{StaticResource Label}" Text="左边距 X / 上边距 Y"/><UniformGrid Columns="2"><TextBox x:Name="CX" Margin="0,0,4,0" TextChanged="Fields"/><TextBox x:Name="CY" Margin="4,0,0,0" TextChanged="Fields"/></UniformGrid><TextBlock Style="{StaticResource Label}" Text="裁剪宽度 × 高度"/><UniformGrid Columns="2"><TextBox x:Name="CW" Margin="0,0,4,0" TextChanged="Fields"/><TextBox x:Name="CH" Margin="4,0,0,0" TextChanged="Fields"/></UniformGrid>
+       <TextBlock Style="{StaticResource Label}" Text="旋转与翻转" ToolTip="立即应用到当前图片。"/>
+       <UniformGrid Name="TransformButtons" Columns="2"><Button Content="左转 90°" Click="Rotate" Margin="2" Tag="left"/><Button Content="右转 90°" Click="Rotate" Margin="2" Tag="right"/><Button Content="水平翻转" Click="Rotate" Margin="2" Tag="flip"/><Button Content="垂直翻转" Click="Rotate" Margin="2" Tag="vertical"/></UniformGrid>
+      </StackPanel>
+      <StackPanel Name="Converting">
+       <TextBlock Foreground="{StaticResource Muted}" Text="在下方选择导出格式。"/>
+      </StackPanel>
+      <StackPanel Name="QualityPanel">
+       <CheckBox Name="PreserveJpeg" Margin="0,10,0,0" IsChecked="True" Content="保留 JPG 原始压缩质量"
+                 Checked="JpegOptionChanged" Unchecked="JpegOptionChanged"
+                 ToolTip="编辑后的 JPG 按原图估算质量重新编码。&#10;无法识别时使用手动质量值。"/>
+       <StackPanel Name="ManualQuality">
+        <DockPanel Margin="0,10,0,2">
+         <TextBox DockPanel.Dock="Right" Name="QualityValue" Width="68" TextAlignment="Center"
+                  Padding="3,0" VerticalContentAlignment="Center" ToolTip="精确输入 1 到 100 的整数" AutomationProperties.Name="压缩质量"/>
+         <TextBlock Text="压缩质量" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+        </DockPanel>
+        <Slider Name="Quality" Orientation="Horizontal" Minimum="1" Maximum="100" Value="100"
+                SmallChange="1" LargeChange="10" ValueChanged="QualityChanged" AutomationProperties.Name="压缩质量"/>
+       </StackPanel>
+       <TextBlock Name="QualityHint" Style="{StaticResource Label}" Margin="0,6,0,0"/>
+      </StackPanel>
+      <StackPanel Name="Removing">
+       <UniformGrid Columns="3" Margin="-2,0">
+        <RadioButton Name="SolidBackground" Content="纯色去底" ToolTip="从四角自动取色，移除整张图中的相近颜色。" IsChecked="True" Checked="ModeChanged"/>
+        <RadioButton Name="SampleBackground" Content="取色去底" ToolTip="点击图片取色，或输入十六进制色值，如 #FFFFFF。" Checked="ModeChanged"/>
+        <RadioButton Name="AiBackground" Content="AI智能抠图" Checked="ModeChanged"/>
+       </UniformGrid>
+       <TextBlock Name="Hint" Style="{StaticResource Label}" Margin="0,10,0,4"/>
+       <DockPanel Name="Picker" Margin="0,6">
+        <Border Name="Sample" Width="36" Height="36" Margin="0,0,9,0" CornerRadius="7" BorderBrush="#BBC7DC" BorderThickness="1" ToolTip="当前选中的颜色"/>
+        <TextBox Name="Hex" Text="#FFFFFF" TextChanged="Swatch"/>
+       </DockPanel>
+       <StackPanel Name="Threshold"><TextBlock Margin="0,12,0,8" Text="{Binding ElementName=Tolerance,Path=Value,StringFormat=颜色容差  {0:F0}}"/><Slider Name="Tolerance" ToolTip="容差越大，移除的相近颜色越多。" Maximum="255" Value="20"/></StackPanel>
+      </StackPanel>
+      <StackPanel Name="RepairPanel">
+       <UniformGrid Columns="2" Margin="-2,0">
+        <RadioButton Name="NormalRepair" Content="普通修复" IsChecked="True" Checked="RepairOptionChanged"/>
+        <RadioButton Name="AiRepair" Content="AI 修复" Checked="RepairOptionChanged"/>
+       </UniformGrid>
+       <TextBlock Name="RepairHint" Style="{StaticResource Label}" Margin="0,8,0,0"/>
+       <Button Name="ChooseModel" Click="BrowseModel" Content="选择模型文件"/>
+       <TextBlock Style="{StaticResource Label}" Text="标记工具"/>
+       <UniformGrid Columns="3" Margin="-2,0">
+        <RadioButton Name="RectangleTool" Content="矩形框选" ToolTip="拖动框内移动选区，拖动边角缩放，在框外拖动可新增选区。" IsChecked="True" Checked="RepairOptionChanged"/>
+        <RadioButton Name="BrushTool" Content="画笔" Checked="RepairOptionChanged"/>
+        <RadioButton Name="EraserTool" Content="橡皮擦" Checked="RepairOptionChanged"/>
+       </UniformGrid>
+       <StackPanel Name="PenOptions">
+        <TextBlock Margin="0,12,0,6" Text="{Binding ElementName=PenSize,Path=Value,StringFormat=笔刷直径  {0:F0} px}"/>
+        <Slider Name="PenSize" Minimum="1" Maximum="250" Value="24" IsSnapToTickEnabled="True" TickFrequency="1"/>
+       </StackPanel>
+       <TextBlock Name="MarkHint" Style="{StaticResource Label}" Margin="0,8,0,8"/>
+       <Button Name="EraseMarks" Content="清空标记" Click="ClearMarks"/>
+      </StackPanel>
+      <Button Content="应用到队列" Click="Apply" Style="{StaticResource Primary}" Name="Commit" Margin="0,14,0,0"/>
+     </StackPanel>
+    </ScrollViewer>
+   </DockPanel>
+   <Grid Background="#EDF0F6">
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer Name="Viewport" Background="Transparent" FocusVisualStyle="{x:Null}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" PreviewMouseWheel="Wheel" SizeChanged="Fitted">
+     <Grid Name="CanvasBox" HorizontalAlignment="Center" VerticalAlignment="Center" MouseDown="Down" MouseLeave="HidePen" MouseMove="MovePointer" MouseUp="Up" LostMouseCapture="ReleaseDrag">
+      <Grid.RenderTransform><TranslateTransform x:Name="Pan"/></Grid.RenderTransform>
+      <Grid.Background><DrawingBrush TileMode="Tile" Viewport="0,0,20,20" ViewportUnits="Absolute"><DrawingBrush.Drawing><DrawingGroup>
+        <GeometryDrawing Brush="White" Geometry="M0,0 H20 V20 H0Z"/><GeometryDrawing Brush="#DCE1EB" Geometry="M0,0 H10 V10 H0Z M10,10 H20 V20 H10Z"/>
+      </DrawingGroup></DrawingBrush.Drawing></DrawingBrush></Grid.Background>
+      <Image Name="Picture" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Image Name="MarkOverlay" Stretch="Fill" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+      <Canvas ClipToBounds="True" IsHitTestVisible="False"><Ellipse Name="PenRing" Visibility="Collapsed" Stroke="White" StrokeThickness="1.5"><Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="0" Color="Black"/></Ellipse.Effect></Ellipse><Rectangle Name="MarkRect" Stroke="#E43E52" StrokeThickness="1" Fill="#70FF394D" Visibility="Collapsed"/><Canvas Name="Handles" Panel.ZIndex="1"/><Rectangle Name="Box" Stroke="#495BFF" StrokeThickness="2" Fill="#194655DB" Visibility="Collapsed"/></Canvas>
+     </Grid>
+    </ScrollViewer>
+    <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
+     <TextBlock Text="&#xEB9F;" FontFamily="Segoe MDL2 Assets" FontSize="54" Foreground="{StaticResource Accent}" HorizontalAlignment="Center"/>
+     <TextBlock Text="将图片拖到这里" FontWeight="SemiBold" FontSize="20" HorizontalAlignment="Center" Margin="0,20,0,9"/>
+     <TextBlock Text="PNG   JPG   WebP   BMP   ICO   TIFF" Foreground="{StaticResource Muted}"/>
+     <Button Content="选择本地图片" Click="Open" Style="{StaticResource Primary}" Margin="0,22,0,0" HorizontalAlignment="Center" Padding="22,8"/>
+    </StackPanel>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,12">
+     <Button Name="Shrink" Content="−" Click="ZoomOut" Background="White"/><TextBlock Width="68" Name="Zoom" VerticalAlignment="Center" TextAlignment="Center"/><Button Name="Enlarge" Content="＋" Click="ZoomIn" Background="White"/><Button Name="FitButton" Content="适应窗口" Click="Fit" Background="White" Margin="8,0,0,0"/>
+    </StackPanel>
+   </Grid>
+  </DockPanel>
+ </DockPanel>
+  <Grid Name="Processing" Visibility="Collapsed" Margin="0,36,0,36" Background="#261D283D">
+   <Border Background="White" CornerRadius="12" Padding="22,18" Width="376" VerticalAlignment="Center"
+           HorizontalAlignment="Center" BorderThickness="1" BorderBrush="#D5DBEB">
+    <StackPanel>
+     <DockPanel>
+      <TextBlock Name="Elapsed" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+      <TextBlock Name="JobTitle" FontSize="16" FontWeight="SemiBold"/>
+     </DockPanel>
+     <TextBlock Name="JobFile" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Margin="0,8,0,12"/>
+     <ProgressBar Name="Activity" Height="6" Foreground="{StaticResource Accent}" Background="#E6EBF5" BorderThickness="0" AutomationProperties.Name="当前图片处理进度"/>
+     <TextBlock Name="Stage" Margin="0,9,0,0"/>
+     <StackPanel Name="BatchProgress" Margin="0,14,0,0">
+      <ProgressBar Name="Overall" Height="5" Background="#E6EBF5" Foreground="{StaticResource Accent}" BorderThickness="0" AutomationProperties.Name="批量处理进度"/>
+      <TextBlock Name="CompletedCount" Margin="0,6,0,0" Foreground="{StaticResource Muted}"/>
+     </StackPanel>
+     <Button Name="Cancel" Content="取消处理" Click="Stop" HorizontalAlignment="Right" Margin="0,14,0,0" MinWidth="96" ToolTip="Esc"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <Border Name="WindowOutline" CornerRadius="8" BorderThickness="1" BorderBrush="#BCBCBC" IsHitTestVisible="False" SnapsToDevicePixels="True"/>
+ </Grid>
+</Window>
+
+
+
+

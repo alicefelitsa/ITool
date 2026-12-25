@@ -1,0 +1,190 @@
+using ImageMagick;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+
+namespace ITool;
+
+public sealed record Repair : Edit
+{
+    public int Width { get; }
+    public int Height { get; }
+    public bool Ai { get; }
+    readonly byte[] compressed;
+    public Repair(int width,int height,byte[] mask,bool ai)
+    {
+        if(mask.Length!=(long)width*height)throw new ArgumentException("标记尺寸不匹配。");
+        Width=width;Height=height;Ai=ai;
+        using var buffer=new MemoryStream();
+        using(var stream=new DeflateStream(buffer,CompressionLevel.Fastest,true))stream.Write(mask);
+        compressed=buffer.ToArray();
+    }
+    internal byte[] Unpack()
+    {
+        using var buffer=new MemoryStream(compressed);
+        using var stream=new DeflateStream(buffer,CompressionMode.Decompress);
+        var data=new byte[Width*Height];
+        stream.ReadExactly(data);
+        return data;
+    }
+    internal byte[]? Patch;
+}
+
+public static class Inpaint
+{
+    const int N=512, Area=N*N;
+    const string Filename="lama_512_int8.onnx";
+    const string Digest="CAB19978ADC306622FE37EF60D4A52103B99C98141D499C2A2366A7ED1255DBE";
+    public static string ModelPath {get;set;}=Path.Combine(AppContext.BaseDirectory,"Models",Filename);
+
+    public static void Run(MagickImage image,Repair edit,CancellationToken token,Action<int,string>? report)
+    {
+        int w=edit.Width,h=edit.Height;
+        if(w!=image.Width||h!=image.Height)
+            throw new ArgumentException("图片尺寸已改变，请重新标记水印。");
+        var mask=edit.Unpack();
+        int left=w,top=h,right=-1,bottom=-1,count=0;
+        for(int i=0;i<mask.Length;i++)
+        {
+            if(mask[i]==0)continue;
+            int x=i%w,y=i/w;
+            left=Math.Min(left,x);right=Math.Max(right,x);
+            top=Math.Min(top,y);bottom=Math.Max(bottom,y);count++;
+        }
+        if(count==0||count==w*h)throw new ArgumentException("请标记水印，并保留周围的参考区域。");
+        token.ThrowIfCancellationRequested();
+        byte[] pixels;
+        using(var source=image.GetPixels())pixels=source.ToByteArray(PixelMapping.BGRA)!;
+        if(edit.Ai)
+        {
+            // Fit the selection plus context into a square. Replicate image edges when necessary.
+            int span=Math.Max(right-left+1,bottom-top+1);
+            int side=Math.Min(Math.Max(w,h),Math.Max(128,span+span/2));
+            int Origin(int mid,int length)=>length<side?(length-side)/2:Math.Clamp(mid-side/2,0,length-side);
+            int ox=Origin((left+right)/2,w),oy=Origin((top+bottom)/2,h);
+            int Map(int v,int origin,int length)=>Math.Clamp(origin+(int)((v+.5)*side/N),0,length-1);
+            var patch=edit.Patch;
+            if(patch==null)
+            {
+                report?.Invoke(2,"准备修复区域");
+                var input=new DenseTensor<float>(new[]{1,4,N,N});
+                var data=input.Buffer.Span;
+                for(int y=0;y<N;y++)
+                for(int x=0;x<N;x++)
+                {
+                    int i=Map(y,oy,h)*w+Map(x,ox,w);
+                    if(mask[i]!=0){data[3*Area+y*N+x]=1;continue;}
+                    for(int c=0;c<3;c++)data[c*Area+y*N+x]=pixels[i*4+2-c]/255f;
+                }
+                // Project every marked pixel so even thin strokes survive downsampling.
+                for(int y=top;y<=bottom;y++)
+                for(int x=left;x<=right;x++)
+                {
+                    if(mask[y*w+x]==0)continue;
+                    int x1=(x-ox)*N/side,x2=((x-ox+1)*N-1)/side;
+                    int y1=(y-oy)*N/side,y2=((y-oy+1)*N-1)/side;
+                    for(int v=y1;v<=y2;v++)
+                    for(int u=x1;u<=x2;u++)
+                    {
+                        int k=v*N+u;
+                        data[k]=data[Area+k]=data[2*Area+k]=0;
+                        data[3*Area+k]=1;
+                    }
+                }
+                patch=Infer(input,token,report);
+                edit.Patch=patch;
+            }
+            report?.Invoke(4,"合成修复区域");
+            for(int y=top;y<=bottom;y++)
+            {
+                token.ThrowIfCancellationRequested();
+                for(int x=left;x<=right;x++)
+                {
+                    int i=y*w+x;
+                    if(mask[i]==0)continue;
+                    double u=Math.Clamp((x-ox+.5)*N/side-.5,0,N-1),v=Math.Clamp((y-oy+.5)*N/side-.5,0,N-1);
+                    int a=(int)u,b=(int)v;
+                    for(int c=0;c<3;c++)
+                    {
+                        int p=c*Area+b*N+a,dx=a<N-1?1:0,dy=b<N-1?N:0;
+                        double first=patch[p]+(patch[p+dx]-patch[p])*(u-a);
+                        double last=patch[p+dy]+(patch[p+dy+dx]-patch[p+dy])*(u-a);
+                        pixels[4*i+2-c]=(byte)Math.Round(first+(last-first)*(v-b));
+                    }
+                }
+            }
+        }
+        else Fill(pixels,mask,w,h,token);
+        token.ThrowIfCancellationRequested();
+        image.ReadPixels(pixels,new PixelReadSettings(image.Width,image.Height,StorageType.Char,"BGRA"));
+    }
+
+    static byte[] Infer(DenseTensor<float> input,CancellationToken token,Action<int,string>? report)
+    {
+        var path=ModelPath;
+        if(!File.Exists(path))throw new FileNotFoundException("请先选择 LaMa INT8 模型文件。");
+        using(var stream=File.OpenRead(path))
+            if(Convert.ToHexString(SHA256.HashData(stream))!=Digest)throw new InvalidDataException("模型文件不匹配，请选择完整的 "+Filename);
+        token.ThrowIfCancellationRequested();
+        try
+        {
+            using var options=new SessionOptions {IntraOpNumThreads=Math.Clamp(Environment.ProcessorCount/2,1,8)};
+            using var loading=token.Register(()=>options.SetLoadCancellationFlag(true));
+            using var session=new InferenceSession(path,options);
+            using var run=new RunOptions();
+            using var stop=token.Register(()=>run.Terminate=true);
+            token.ThrowIfCancellationRequested();
+            report?.Invoke(3,"LaMa INT8 正在修复");
+            using var result=session.Run([NamedOnnxValue.CreateFromTensor("input",input)],["output"],run);
+            token.ThrowIfCancellationRequested();
+            var values=result.First().AsTensor<float>();
+            var patch=new byte[Area*3];
+            int i=0;
+            foreach(float value in values)patch[i++]=(byte)Math.Clamp(MathF.Round(value*255),0,255);
+            return patch;
+        }
+        catch(OnnxRuntimeException){token.ThrowIfCancellationRequested();throw;}
+    }
+
+    // Advance from the boundary in layers. Only completed layers contribute to the next one.
+    static void Fill(byte[] pixels,byte[] state,int w,int h,CancellationToken token)
+    {
+        for(int i=0;i<state.Length;i++)if(state[i]!=0)state[i]=1;
+        var layer=new List<int>();
+        var next=new List<int>();
+        for(int i=0;i<state.Length;i++)
+            if(state[i]!=0&&((i>=w&&state[i-w]==0)||(i+w<state.Length&&state[i+w]==0)||
+                (i%w>0&&state[i-1]==0)||(i%w<w-1&&state[i+1]==0)))
+            {
+                state[i]=2;layer.Add(i);
+            }
+        while(layer.Count>0)
+        {
+            token.ThrowIfCancellationRequested();
+            foreach(int i in layer)
+            {
+                int x=i%w,y=i/w,r=0,g=0,b=0,total=0;
+                for(int v=Math.Max(0,y-1);v<=Math.Min(h-1,y+1);v++)
+                for(int u=Math.Max(0,x-1);u<=Math.Min(w-1,x+1);u++)
+                {
+                    int j=v*w+u;
+                    if(state[j]!=0)
+                    {
+                        if(state[j]!=2){state[j]=2;next.Add(j);}
+                        continue;
+                    }
+                    int weight=(u==x||v==y)?2:1;
+                    b+=pixels[4*j]*weight;g+=pixels[4*j+1]*weight;r+=pixels[4*j+2]*weight;total+=weight;
+                }
+                pixels[4*i]=(byte)((b+total/2)/total);
+                pixels[4*i+1]=(byte)((g+total/2)/total);
+                pixels[4*i+2]=(byte)((r+total/2)/total);
+            }
+            foreach(int i in layer)state[i]=0;
+            layer.Clear();
+            (layer,next)=(next,layer);
+        }
+    }
+}
