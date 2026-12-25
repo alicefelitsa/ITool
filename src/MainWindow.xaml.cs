@@ -82,6 +82,7 @@ public partial class MainWindow : Window
         if(PortableUpdate.RolledBack)
             Loaded+=(_,_)=>UpdateDialog("已恢复原版本","更新未完成，请关闭占用程序文件的其他窗口后重试。");
         Closing+=ClosingUpdate;
+        ContentRendered+=(_,_)=>PortableUpdate.CleanRunner();
     }
 
     void UpdatePreviewControls()

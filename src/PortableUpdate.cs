@@ -187,17 +187,32 @@ internal static class PortableUpdate
     }
 
     internal static bool RolledBack { get; private set; }
-    internal static void CleanRunner()
+    static (int Pid,string Work)? pendingCleanup;
+    internal static void ReadRestartInfo()
     {
         var value=Environment.GetEnvironmentVariable(CleanupKey);
         Environment.SetEnvironmentVariable(CleanupKey,null);
         if(value?.Split('|') is not [var id,var name,var rollback] || !int.TryParse(id,out int pid) ||
             !name.StartsWith(Prefix) || !Guid.TryParseExact(name[Prefix.Length..],"N",out _))return;
         RolledBack=rollback=="True";
+        pendingCleanup=(pid,Path.Combine(Root,name));
+    }
+
+    // A rendered window confirms that startup succeeded. An unrelated process handle
+    // cannot reliably provide ExitCode after the helper has already terminated.
+    internal static void CleanRunner()
+    {
+        if(pendingCleanup is not {} job)return;
+        pendingCleanup=null;
         _=Task.Run(()=>{
-            try { using var helper=Process.GetProcessById(pid); if(!helper.WaitForExit(30000)||helper.ExitCode is not (0 or 2))return; }
+            try { using var helper=Process.GetProcessById(job.Pid); if(!helper.WaitForExit(30000))return; }
             catch(ArgumentException){}
-            Cleanup(Path.Combine(Root,name));
+            catch(InvalidOperationException){}
+            for(int attempt=0;attempt<10 && Directory.Exists(job.Work);attempt++)
+            {
+                Cleanup(job.Work);
+                if(Directory.Exists(job.Work))Thread.Sleep(500);
+            }
         });
     }
 

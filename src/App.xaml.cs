@@ -8,7 +8,7 @@ public partial class App : System.Windows.Application
             Shutdown(PortableUpdate.Run(owner,digest));
             return;
         }
-        PortableUpdate.CleanRunner();
+        PortableUpdate.ReadRestartInfo();
         StartupUri=new Uri("MainWindow.xaml",UriKind.Relative);
         base.OnStartup(e);
     }
