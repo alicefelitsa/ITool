@@ -1,0 +1,210 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+
+namespace ITool;
+
+internal static class PortableUpdate
+{
+    const string Prefix = ".itool-update-";
+    const string CleanupKey = "ITOOL_FINISHED_UPDATE";
+    static readonly string Root = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+    static readonly string[] Required = ["ITool.exe","Models/u2netp.onnx","Models/lama_512_int8.onnx",
+        "Magick.Native-Q8-x64.dll","onnxruntime.dll","PresentationNative_cor3.dll","wpfgfx_cor3.dll"];
+
+    internal static string CreateWorkspace()
+    {
+        if(!string.Equals(Environment.ProcessPath,Path.Combine(Root,"ITool.exe"),StringComparison.OrdinalIgnoreCase)
+            || File.Exists(Path.Combine(Root,"ITool.dll")))
+            throw new InvalidDataException("请在绿色免安装版中使用自动更新。");
+        foreach(var other in Process.GetProcessesByName("ITool"))
+        {
+            using(other)
+            {
+                try
+                {
+                    if(other.Id!=Environment.ProcessId && string.Equals(other.MainModule?.FileName,Environment.ProcessPath,StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("请先关闭同目录的其他 ITool 窗口。");
+                }
+                catch(InvalidOperationException) { }
+                catch(System.ComponentModel.Win32Exception) { }
+            }
+        }
+        return Directory.CreateDirectory(Path.Combine(Root,Prefix+Guid.NewGuid().ToString("N"))).FullName;
+    }
+
+    internal static void Verify(Stream stream,string digest)
+    {
+        if(!Convert.ToHexString(SHA256.HashData(stream)).Equals(digest,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("下载文件校验失败，已停止更新。");
+        stream.Position=0;
+    }
+
+    internal static void Extract(Stream stream,string folder,Version expected,CancellationToken token)
+    {
+        using var zip=new ZipArchive(stream,ZipArchiveMode.Read,true);
+        HashSet<string> names=new(StringComparer.OrdinalIgnoreCase);
+        long total=0;
+        foreach(var entry in zip.Entries)
+        {
+            token.ThrowIfCancellationRequested();
+            var name=entry.FullName.Replace('\\','/');
+            if(!name.StartsWith("ITool/",StringComparison.Ordinal))throw new InvalidDataException();
+            var relative=name[6..];
+            if(entry.Name.Length==0)continue;
+            var parts=relative.Split('/');
+            if(parts.Any(p=>p.Length==0||p.EndsWith('.')||p.EndsWith(' ')||p.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+                || !(parts.Length==1 && (relative is "ITool.exe" or "使用说明.txt" || Path.GetExtension(relative) is ".dll" or ".lib")
+                    || parts.Length==2 && parts[0] is "Models" or "Notices" && Path.GetExtension(relative) is ".txt" or ".onnx")
+                || !names.Add(relative) || entry.Length>600_000_000-total)
+                throw new InvalidDataException();
+            total+=entry.Length;
+            var path=Path.Combine(folder,relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            entry.ExtractToFile(path);
+        }
+        if(!Required.All(names.Contains) || FileVersionInfo.GetVersionInfo(Path.Combine(folder,"ITool.exe")).ProductVersion?.Split('+')[0]!=expected.ToString())
+            throw new InvalidDataException("安装包不完整或版本不符。");
+    }
+
+    // Run a private copy so Windows can release the installed executable and native DLLs.
+    internal static async Task StartAsync(string work,string digest,CancellationToken token)
+    {
+        var runner=Directory.CreateDirectory(Path.Combine(work,"runner")).FullName;
+        foreach(var file in Directory.EnumerateFiles(Root))
+        {
+            if(Path.GetFileName(file) is "ITool.exe" or "D3DCompiler_47_cor3.dll" or "PenImc_cor3.dll"
+                or "PresentationNative_cor3.dll" or "vcruntime140_cor3.dll" or "wpfgfx_cor3.dll"
+                or "vcruntime140.dll" or "vcruntime140_1.dll" or "msvcp140.dll" or "msvcp140_1.dll")
+                File.Copy(file,Path.Combine(runner,Path.GetFileName(file)));
+        }
+        token.ThrowIfCancellationRequested();
+        using var ready=new EventWaitHandle(false,EventResetMode.AutoReset,Path.GetFileName(work));
+        using var accepted=new EventWaitHandle(false,EventResetMode.AutoReset,Path.GetFileName(work)+"-accepted");
+        var start=new ProcessStartInfo(Path.Combine(runner,"ITool.exe")) { WorkingDirectory=runner,
+            ArgumentList={"--install-update",Environment.ProcessId.ToString(),digest} };
+        using var helper=Process.Start(start) ?? throw new IOException();
+        for(int i=0;i<300;i++)
+        {
+            if(ready.WaitOne(0)){accepted.Set();return;}
+            if(helper.HasExited)break;
+            await Task.Delay(100);
+        }
+        throw new IOException("无法启动更新程序。");
+    }
+
+    internal static void ReplaceFiles(string source,string target,string backup,Action restart)
+    {
+        var changed=new Stack<(string Dest,string? Old)>();
+        try
+        {
+            foreach(var path in Directory.EnumerateFiles(source,"*",SearchOption.AllDirectories))
+            {
+                var rel=Path.GetRelativePath(source,path);
+                var dest=Path.Combine(target,rel);
+                var dir=Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();
+                string? old=null;
+                if(File.Exists(dest))
+                {
+                    old=Path.Combine(backup,rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+                    File.Move(dest,old);
+                }
+                changed.Push((dest,old));
+                File.Move(path,dest);
+            }
+            restart();
+        }
+        catch
+        {
+            var errors=new List<Exception>();
+            foreach(var (dest,old) in changed)
+            {
+                try
+                {
+                    if(old!=null)File.Move(old,dest,true);
+                    else File.Delete(dest);
+                }
+                catch(Exception ex){errors.Add(ex);}
+            }
+            if(errors.Count>0)throw new AggregateException(errors);
+            throw;
+        }
+    }
+
+    internal static int Run(int pid,string digest)
+    {
+        var work=Directory.GetParent(Root);
+        if(work?.Parent==null || !work.Name.StartsWith(Prefix) || !Guid.TryParseExact(work.Name[Prefix.Length..],"N",out _))return 1;
+        var target=work.Parent.FullName;
+        var exe=Path.Combine(target,"ITool.exe");
+        var folder=Path.Combine(work.FullName,"new");
+        var backup=Path.Combine(work.FullName,"old");
+        try
+        {
+            using var parent=Process.GetProcessById(pid);
+            if(!string.Equals(parent.MainModule?.FileName,exe,StringComparison.OrdinalIgnoreCase))return 1;
+            using var ready=EventWaitHandle.OpenExisting(work.Name);
+            using var accepted=EventWaitHandle.OpenExisting(work.Name+"-accepted");
+            using var zip=File.OpenRead(Path.Combine(work.FullName,"package.zip"));
+            Verify(zip,digest);
+            var expected=Version.Parse(File.ReadAllText(Path.Combine(work.FullName,"version")));
+            if(expected<=ReleaseUpdate.Current)return 1;
+            Extract(zip,folder,expected,default);
+            ready.Set();
+            if(!accepted.WaitOne(10000)||!parent.WaitForExit(30000))return 1;
+        }
+        catch{return 1;}
+
+        void Restart(bool rollback)
+        {
+            var start=new ProcessStartInfo(exe){WorkingDirectory=target};
+            start.Environment[CleanupKey]=$"{Environment.ProcessId}|{work.Name}|{rollback}";
+            using var next=Process.Start(start) ?? throw new IOException();
+            for(int i=0;i<150;i++)
+            {
+                if(next.WaitForExit(100))throw new IOException();
+                next.Refresh();
+                if(next.MainWindowHandle!=IntPtr.Zero)return;
+            }
+        }
+        try
+        {
+            ReplaceFiles(folder,target,backup,()=>Restart(false));
+            return 0;
+        }
+        catch(Exception ex)
+        {
+            if(ex is not AggregateException)
+            {
+                try { Restart(true); return 2; } catch { }
+            }
+            System.Windows.MessageBox.Show($"更新失败，请关闭其他实例后重新打开 ITool。\n备份目录\n{backup}","ITool");
+            return 3;
+        }
+    }
+
+    internal static bool RolledBack { get; private set; }
+    internal static void CleanRunner()
+    {
+        var value=Environment.GetEnvironmentVariable(CleanupKey);
+        Environment.SetEnvironmentVariable(CleanupKey,null);
+        if(value?.Split('|') is not [var id,var name,var rollback] || !int.TryParse(id,out int pid) ||
+            !name.StartsWith(Prefix) || !Guid.TryParseExact(name[Prefix.Length..],"N",out _))return;
+        RolledBack=rollback=="True";
+        _=Task.Run(()=>{
+            try { using var helper=Process.GetProcessById(pid); if(!helper.WaitForExit(30000)||helper.ExitCode is not (0 or 2))return; }
+            catch(ArgumentException){}
+            Cleanup(Path.Combine(Root,name));
+        });
+    }
+
+    internal static void Cleanup(string work)
+    {
+        try {Directory.Delete(work,true);}
+        catch(IOException){}
+        catch(UnauthorizedAccessException){}
+    }
+}

@@ -4,11 +4,57 @@ using System.IO;
 using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using System.Diagnostics;
+using System.IO.Compression;
 
 static class ReleaseCases
 {
+    static void TestUpdate(string root,Action<bool,string> check)
+    {
+        string target=Directory.CreateDirectory(Path.Combine(root,"绿色 版")).FullName;
+        string source=Directory.CreateDirectory(Path.Combine(root,"stage")).FullName;
+        string backup=Path.Combine(root,"backup");
+        var exe=Path.Combine(target,"ITool.exe");
+        var custom=Path.Combine(target,"我的照片.png");
+        var extra=Path.Combine(target,"new.dll");
+        File.WriteAllText(exe,"old");
+        File.WriteAllText(custom,"untouched");
+        void Stage()
+        {
+            File.WriteAllText(Path.Combine(source,"ITool.exe"),"new");
+            File.WriteAllText(Path.Combine(source,"new.dll"),"dependency");
+        }
+        Stage();
+        bool failed=false;
+        try { PortableUpdate.ReplaceFiles(source,target,backup,()=>throw new IOException("failed restart")); }
+        catch(IOException){failed=true;}
+        check(failed&&File.ReadAllText(exe)=="old"&&!File.Exists(extra),"rollback on failed restart");
+        Stage();
+        failed=false;
+        using(var locked=File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.None))
+        {
+            try { PortableUpdate.ReplaceFiles(source,target,backup,()=>{}); }
+            catch(IOException){failed=true;}
+        }
+        check(failed&&File.ReadAllText(exe)=="old"&&!File.Exists(extra),"locked executable preserves installation");
+        Stage();
+        bool restarted=false;
+        PortableUpdate.ReplaceFiles(source,target,backup,()=>restarted=true);
+        check(restarted&&File.ReadAllText(exe)=="new"&&File.ReadAllText(custom)=="untouched"&&File.Exists(extra),"in-place update keeps personal files");
+        using var bad=new MemoryStream();
+        using(var zip=new ZipArchive(bad,ZipArchiveMode.Create,true))zip.CreateEntry("ITool/../outside.dll");
+        bad.Position=0;
+        failed=false;
+        try {PortableUpdate.Verify(bad,new string('0',64));} catch(InvalidDataException){failed=true;}
+        check(failed,"reject bad update digest");
+        bad.Position=0;
+        failed=false;
+        try {PortableUpdate.Extract(bad,source,new Version(1,5,3),default);} catch(InvalidDataException){failed=true;}
+        check(failed&&!File.Exists(Path.Combine(root,"outside.dll")),"reject path traversal in update");
+    }
+
     public static void Run(string root,Action<bool,string> check)
     {
+        TestUpdate(root,check);
         string folder=Directory.CreateDirectory(Path.Combine(root,"验收 数据 🖼")).FullName;
         string files=Directory.CreateDirectory(Path.Combine(folder,"生成")).FullName;
         string sample=Path.Combine(folder,"源 图.png");

@@ -79,6 +79,9 @@ public partial class MainWindow : Window
         UpdatePanels();
         UpdateState();
         Loaded+=(_,_)=>Add(Environment.GetCommandLineArgs().Skip(1));
+        if(PortableUpdate.RolledBack)
+            Loaded+=(_,_)=>UpdateDialog("已恢复原版本","更新未完成，请关闭占用程序文件的其他窗口后重试。");
+        Closing+=ClosingUpdate;
     }
 
     void UpdatePreviewControls()
@@ -815,6 +818,11 @@ public partial class MainWindow : Window
     void Wheel(object s,MouseWheelEventArgs e){SetZoom(zoom*(e.Delta>0?1.15:1/1.15),e.GetPosition(Viewport));e.Handled=true;}
     void Keys(object s,KeyEventArgs e)
     {
+        if(UpdatePanel.IsVisible)
+        {
+            if(e.Key==Key.Escape){DismissUpdate(s,e);e.Handled=true;}
+            return;
+        }
         if(cancel!=null&&e.Key==Key.Escape){Stop(s,e);e.Handled=true;return;}
         if(e.Key==Key.Delete&&!busy&&!e.IsRepeat&&Keyboard.Modifiers==ModifierKeys.None&&
            Keyboard.FocusedElement is not TextBox&&DeleteSelectedMark())
