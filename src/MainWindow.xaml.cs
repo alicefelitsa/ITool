@@ -55,7 +55,7 @@ public partial class MainWindow : Window
     public MainWindow(string settingsFile)
     {
         InitializeComponent();
-        Title = $"ITool {typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+        Title = $"ITool {ReleaseUpdate.Current}";
         ConnectIntegerInput(Percent,PercentValue);
         ConnectIntegerInput(Quality,QualityValue);
         Loaded+=(_,_)=>FitChrome();

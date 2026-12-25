@@ -50,6 +50,7 @@
    </StackPanel>
    <Border Height="1" Background="#CBD5EB" VerticalAlignment="Bottom"/>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <Button Name="UpdateButton" Style="{StaticResource CaptionButton}" Width="84" FontFamily="Microsoft YaHei UI" FontSize="12" Content="检查更新" ToolTip="从 GitHub 检查更新" Click="CheckUpdates"/>
     <Button Name="MinimizeButton" Style="{StaticResource CaptionButton}" ToolTip="最小化" Content="&#xE921;" Click="MinimizeWindow"/>
     <Button Name="MaximizeButton" Click="ToggleMaximize">
      <Button.Style>

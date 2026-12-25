@@ -81,6 +81,17 @@ class Smoke
                 }
             }
             var appAssembly = typeof(MainWindow).Assembly.GetName();
+            const string release = """{"tag_name":"v1.5.10","draft":false,"prerelease":false,"assets":[{"name":"ITool-1.5.10-win-x64.zip","state":"uploaded"}]}""";
+            var update = ReleaseUpdate.Parse(release);
+            Check(update.Version > new Version(1,5,9) && update.Download=="https://github.com/alicefelitsa/ITool/releases/download/v1.5.10/ITool-1.5.10-win-x64.zip","numeric update and portable package");
+            Check(ReleaseUpdate.Current==new Version(appAssembly.Version!.ToString(3)) && win.FindName("UpdateButton") is System.Windows.Controls.Button {IsEnabled:true},"current version and update button");
+            Check(ReleaseUpdate.Parse(release.Replace("uploaded","starter")).Download==null,"skip pending upload");
+            foreach(var invalid in new[]{release.Replace("false","true"),release.Replace("v1.5.10","v1.5.10-beta"),"{"})
+            {
+                bool rejected=false;
+                try { ReleaseUpdate.Parse(invalid); } catch(System.Text.Json.JsonException) { rejected=true; }
+                Check(rejected,"reject draft, preview or invalid update");
+            }
             Check(appAssembly.Name=="ITool" && win.Title==$"ITool {appAssembly.Version!.ToString(3)}","ITool window title includes version");
             var combo=(System.Windows.Controls.ComboBox)win.FindName("Format");
             var widthInput=(System.Windows.Controls.TextBox)win.FindName("W");
