@@ -33,7 +33,7 @@
 .sdk/dotnet run --project tests -c Release -- --repair --cancel-ai "--verify-jpeg=D:/samples/photo.jpg"
 ~~~
 
-[主测试程序](Program.cs) · [发布回归用例](ReleaseCases.cs) · [第一轮日志](release-first.log) · [第二轮日志](last-run.log)
+[主测试程序](Program.cs) · [发布回归用例](ReleaseCases.cs)
 
 ## 发布包核验
 

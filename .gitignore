@@ -5,3 +5,4 @@ dist/
 layout.png
 zoomed.png
 controls.png
+tests/*.log
