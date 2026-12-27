@@ -291,11 +291,14 @@ public partial class MainWindow
         PenRing.Visibility=Visibility.Visible;
     }
 
+    RepairPrecision SelectedPrecision=>PreciseRepair.IsChecked==true?RepairPrecision.FP32:
+        BalancedRepair.IsChecked==true?RepairPrecision.FP16:RepairPrecision.INT8;
+
     void RepairOptionChanged(object sender,RoutedEventArgs e)
     {
         if(!ready)return;
         UpdateRepair();
-        if(sender==AiRepair||sender==NormalRepair)EstimateMarks();
+        if(sender==AiRepair||sender==NormalRepair||sender==FastRepair||sender==BalancedRepair||sender==PreciseRepair)EstimateMarks();
     }
 
     void UpdateRepair()
@@ -319,12 +322,15 @@ public partial class MainWindow
         if(!active||!editable||RectangleTool.IsChecked==true)PenRing.Visibility=Visibility.Collapsed;
         if(!active)return;
         bool ai=AiRepair.IsChecked==true;
-        bool available=File.Exists(Inpaint.ModelPath);
+        RepairModes.Visibility=Show(ai);
+        var package=ModelStore.Current.ForRepair(SelectedPrecision);
+        bool available=package!=null||File.Exists(Inpaint.ModelPath);
         ChooseModel.Visibility=Show(ai&&!available);
         ChooseModel.ToolTip=Inpaint.ModelPath;
         RepairHint.Text=!ai?"适合纯色或渐变背景。":
-            available?"离线修复复杂背景。":"缺少模型，请选择模型文件。";
-        RepairHint.ToolTip=ai?"使用本地 LaMa INT8 模型（lama_512_int8.onnx）。":"普通修复无需模型。";
+            package!=null?(package.Installed?$"{package.Name} 已就绪，可离线使用。":$"{SelectedPrecision} 首次修复下载 {package.DownloadSize}。"):
+            available?"内置 LaMa INT8，可离线使用。":"缺少模型，请选择模型文件。";
+        RepairHint.ToolTip=ai?$"使用本地 LaMa {SelectedPrecision} 模型。":"普通修复无需模型。";
         PenOptions.Visibility=Show(RectangleTool.IsChecked!=true);
         MarkHint.Text=RectangleTool.IsChecked==true?"选中矩形后按 Delete 删除。":
             EraserTool.IsChecked==true?"擦除红色标记，保留原图。":"涂红要修复的区域。";
@@ -343,7 +349,7 @@ public partial class MainWindow
     Repair CreateRepair()
     {
         if(visibleLayer==null||!visibleLayer.HasMarks)throw new ArgumentException("请先标记要修复的水印。");
-        return new Repair(PW,PH,visibleLayer.Compose(),AiRepair.IsChecked==true);
+        return new Repair(PW,PH,visibleLayer.Compose(),AiRepair.IsChecked==true,SelectedPrecision);
     }
 
     bool DeleteSelectedMark()

@@ -1,4 +1,4 @@
-# ITool 1.6.0
+# ITool 1.7.0
 
 每个 Windows 用户首次启动时自动创建一次桌面快捷方式。删除后，重启、升级或移动软件目录都不会重新创建。保留快捷方式时，运行新位置的 ITool.exe 会更新软件创建的快捷方式路径。
 
@@ -15,7 +15,9 @@
 选择「去除水印」，在当前图片上用矩形或画笔标红水印，橡皮擦可以修正范围。矩形模式下点击选区，按 Delete 可单独删除带控制点的矩形。拖动框内可移动选区，拖动四角和四边可缩放，框外拖动可新增选区。橡皮擦擦到的矩形会转为自由标记。框选、移动、缩放、画笔、橡皮擦、删除和清空标记都支持 Ctrl+Z 撤销、Ctrl+Y 重做。一次拖动算一步，撤销修复可恢复修复前的标记。可多次标记，按住空格拖动画布。点击「修复当前图片」后查看结果，使用「查看原图」对比，可撤销和重做。未应用的标记不会导出，其他编辑改变图片后会清除相应标记。
 
 - 普通修复无需模型，从周围像素逐层填补，适合小字和简单背景。
-- AI 修复已内置 LaMa INT8，完整解压后可直接离线使用。请保留 Models 文件夹内的两个模型。
+- AI 修复默认使用内置的 LaMa INT8 极速模式，完整解压后可直接离线使用。请保留 Models 文件夹内的两个模型。
+- 均衡模式使用 [LaMa FP16](https://github.com/alicefelitsa/ITool/releases/tag/models-lama-fp16-v1)，下载约 90.5 MB。高精度使用 [LaMa FP32](https://github.com/alicefelitsa/ITool/releases/tag/models-lama-fp32-v1)，下载约 181.2 MB。精度指模型数值精度，实际修复效果取决于图片和标记范围。
+- 首次点击「修复当前图片」只下载所选档位，校验后继续修复。取消下载会保留标记。模型缓存在 %LOCALAPPDATA%\ITool\Models，之后可以离线使用，升级软件无需重复下载。
 - AI 使用 512 × 512 的局部上下文推测被覆盖的画面，大范围或相隔较远的水印建议分次修复。此功能无法还原被遮挡的原始细节。建议仅处理自己拥有或获准编辑的图片。
 
 ## 离线抠图
@@ -54,9 +56,13 @@ SHA256 309C8469258DDA742793DCE0EBEA8E6DD393174F89934733ECC8B14C76F4DDD8
 SHA256 8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491
 独立模型包 https://github.com/alicefelitsa/ITool/releases/tag/models-u2net-v1
 
+LaMa 模型来源 https://huggingface.co/g-ronimo/lama/tree/7be723c92809c3b52f1bc11c1c403081b5243656
+
 ## 源码构建
 
 使用 dotnet run --project tests -- --balanced 可在临时目录测试首次下载、离线复用和批量均衡抠图，需要连接 GitHub。
+
+使用 dotnet run --project tests -- --repair --repair-models 可在临时目录下载并测试 FP16、FP32 去水印模型，需要连接 GitHub。
 
 Windows x64，.NET 10 SDK。运行 dotnet run --project tests 执行处理和窗口测试，追加 -- --cancel-ai 测试取消和重试。追加 -- --repair 测试内置 AI 修复。用 PowerShell 7 执行 ./publish.ps1，需本机有 Visual Studio Build Tools 的 x64 VC 运行库可再分发文件。
 

@@ -47,7 +47,7 @@ class Smoke
             
             var folder=Directory.CreateTempSubdirectory().FullName;
             var modelFolder=Path.Combine(folder,"模型缓存");
-            AiMask.Standard=new BalancedModel(modelFolder);
+            ModelStore.Current=new ModelStore(modelFolder);
             ReleaseCases.Run(folder,Check);
             var startupPanel=(FrameworkElement)win.FindName("UpdatePanel");
             var same=new ReleaseUpdate(ReleaseUpdate.Current,null);
@@ -408,10 +408,10 @@ class Smoke
             var boxes=(System.Windows.Controls.ListBox)win.FindName("Queue");
             void Import(params string[] paths)=>typeof(MainWindow).GetMethod("Add",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(win,[paths]);
             int Marked()=>boxes.Items.Cast<QueueEntry>().Count(row=>row.IsChecked);
-            void Finish()
+            void Finish(int timeoutSeconds=10)
             {
                 var timer=System.Diagnostics.Stopwatch.StartNew();
-                while(!((UIElement)win.FindName("Workspace")).IsEnabled&&timer.Elapsed.TotalSeconds<10)
+                while(!((UIElement)win.FindName("Workspace")).IsEnabled&&timer.Elapsed.TotalSeconds<timeoutSeconds)
                 {
                     win.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
                     System.Threading.Thread.Sleep(10);
@@ -819,7 +819,7 @@ class Smoke
                 Console.WriteLine(((System.Windows.Controls.TextBlock)win.FindName("Status")).Text);
                 Check(AiMask.Standard.Valid()&&Directory.GetFiles(modelFolder).Length==1,"balanced package installed");
                 var stamp=File.GetLastWriteTimeUtc(AiMask.Standard.FilePath);
-                AiMask.Standard=new BalancedModel(modelFolder);
+                ModelStore.Current=new ModelStore(modelFolder);
                 Task.Run(()=>AiMask.Standard.EnsureAsync(_=>throw new Exception("unexpected download"),default)).GetAwaiter().GetResult();
                 Check(stamp==File.GetLastWriteTimeUtc(AiMask.Standard.FilePath),"balanced offline reuse");
                 int runs=0;
@@ -1000,6 +1000,54 @@ class Smoke
                 Check(overlay.Source==null&&Width()==400,"AI repair UI");
                 Click("Back");Click("Forward");
                 Check(((System.Windows.Controls.TextBlock)win.FindName("Steps")).Text.Contains("2 步"),"repair undo redo");
+                var choices=new[]{"FastRepair","BalancedRepair","PreciseRepair"}.Select(id=>(System.Windows.Controls.RadioButton)win.FindName(id)).ToArray();
+                win.UpdateLayout();
+                Check(choices.All(b=>b.IsVisible&&Position(b).Y==Position(choices[0]).Y)&&choices[0].IsChecked==true,"three LaMa tiers default to INT8");
+                foreach(var precision in new[]{RepairPrecision.FP16,RepairPrecision.FP32})
+                {
+                    Click("Back");
+                    var package=ModelStore.Current.ForRepair(precision)!;
+                    choices[(int)precision].IsChecked=true;
+                    win.UpdateLayout();
+                    Check(!package.Installed&&commit.IsEnabled&&aiRepair.IsChecked==true,"LaMa selection no download "+precision);
+                    commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Click("Cancel");
+                    Check(!package.Installed&&overlay.Source!=null&&commit.IsEnabled,"LaMa cancel preserves mask "+precision);
+                    if(!args.Contains("--repair-models"))
+                    {
+                        choices[0].IsChecked=true;
+                        Click("Forward");
+                        continue;
+                    }
+                    commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Finish(900);
+                    Console.WriteLine(((System.Windows.Controls.TextBlock)win.FindName("Status")).Text);
+                    Check(package.Valid()&&overlay.Source==null,"LaMa first use "+precision);
+                    if(precision==RepairPrecision.FP16)Check(!ModelStore.Current.ForRepair(RepairPrecision.FP32)!.Installed,"FP16 does not fetch FP32");
+                    ModelStore.Current=new ModelStore(modelFolder);
+                    var reloaded=ModelStore.Current.ForRepair(precision)!;
+                    Task.Run(()=>reloaded.EnsureAsync(_=>throw new Exception("redownload"),default)).GetAwaiter().GetResult();
+                    Check(reloaded.Valid(),"LaMa offline reuse "+precision);
+                    choices[0].IsChecked=true;
+                    Click("Back");Click("Forward");
+                    Check(overlay.Source==null&&Width()==400,"LaMa redo after switching "+precision);
+                    var sourcePath=Path.Combine(folder,"gray-"+precision+".png");
+                    using(var im=new MagickImage(new MagickColor("#808080"),400,300))
+                    {
+                        new ImageMagick.Drawing.Drawables().FillColor(MagickColors.Black).Rectangle(190,145,210,155).Draw(im);
+                        im.Write(sourcePath);
+                    }
+                    var region=new byte[400*300];
+                    for(int y=140;y<=160;y++)Array.Fill(region,(byte)1,y*400+180,41);
+                    var correction=new Repair(400,300,region,true,precision);
+                    var repaired=Processor.View(sourcePath,[correction]);
+                    var rgb=new byte[400*300*4];
+                    repaired.Bitmap.CopyPixels(rgb,1600,0);
+                    Check(rgb[4*(150*400+200)] is >90 and <165&&Enumerable.Range(0,region.Length).All(i=>region[i]!=0||
+                        rgb[i*4]==128&&rgb[i*4+1]==128&&rgb[i*4+2]==128&&rgb[i*4+3]==255),"LaMa gray levels and unmarked pixels "+precision);
+                    var saved=Processor.Save(sourcePath,[correction],new Output("PNG",90),folder,default,(i,msg)=>{if(i==3)throw new Exception("repeat inference");});
+                    Check(new MagickImageInfo(saved).Width==400,"LaMa export "+precision);
+                }
             }
             Click("ClearQueue");
             Import(path);Finish();

@@ -9,8 +9,7 @@ internal static class AiMask
 {
     public const int Size=320;
     static readonly string ModelPath=Path.Combine(AppContext.BaseDirectory,"Models","u2netp.onnx");
-    internal static BalancedModel Standard {get;set;}=new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ITool","Models"));
+    internal static ModelPackage Standard=>ModelStore.Current.Cutout;
     static bool sessionBalanced;
     static readonly object Gate=new();
     static InferenceSession? session;

@@ -7,16 +7,20 @@ using System.Security.Cryptography;
 
 namespace ITool;
 
+public enum RepairPrecision { INT8, FP16, FP32 }
+
 public sealed record Repair : Edit
 {
     public int Width { get; }
     public int Height { get; }
     public bool Ai { get; }
+    public RepairPrecision Precision { get; }
+    internal ModelPackage? Package=>Ai?ModelStore.Current.ForRepair(Precision):null;
     readonly byte[] compressed;
-    public Repair(int width,int height,byte[] mask,bool ai)
+    public Repair(int width,int height,byte[] mask,bool ai,RepairPrecision precision=RepairPrecision.INT8)
     {
         if(mask.Length!=(long)width*height)throw new ArgumentException("标记尺寸不匹配。");
-        Width=width;Height=height;Ai=ai;
+        Width=width;Height=height;Ai=ai;Precision=precision;
         using var buffer=new MemoryStream();
         using(var stream=new DeflateStream(buffer,CompressionLevel.Fastest,true))stream.Write(mask);
         compressed=buffer.ToArray();
@@ -93,7 +97,7 @@ public static class Inpaint
                         data[3*Area+k]=1;
                     }
                 }
-                patch=Infer(input,token,report);
+                patch=Infer(input,edit,token,report);
                 edit.Patch=patch;
             }
             report?.Invoke(4,"合成修复区域");
@@ -121,12 +125,20 @@ public static class Inpaint
         image.ReadPixels(pixels,new PixelReadSettings(image.Width,image.Height,StorageType.Char,"BGRA"));
     }
 
-    static byte[] Infer(DenseTensor<float> input,CancellationToken token,Action<int,string>? report)
+    static byte[] Infer(DenseTensor<float> input,Repair edit,CancellationToken token,Action<int,string>? report)
     {
-        var path=ModelPath;
-        if(!File.Exists(path))throw new FileNotFoundException("请先选择 LaMa INT8 模型文件。");
-        using(var stream=File.OpenRead(path))
+        var package=edit.Package;
+        var path=package?.FilePath??ModelPath;
+        if(package!=null)
+        {
+            if(!package.Valid())throw new InvalidDataException($"{package.Name} 模型缺失或损坏，请重新应用修复。");
+        }
+        else
+        {
+            if(!File.Exists(path))throw new FileNotFoundException("请先选择 LaMa INT8 模型文件。");
+            using var stream=File.OpenRead(path);
             if(Convert.ToHexString(SHA256.HashData(stream))!=Digest)throw new InvalidDataException("模型文件不匹配，请选择完整的 "+Filename);
+        }
         token.ThrowIfCancellationRequested();
         try
         {
@@ -136,13 +148,21 @@ public static class Inpaint
             using var run=new RunOptions();
             using var stop=token.Register(()=>run.Terminate=true);
             token.ThrowIfCancellationRequested();
-            report?.Invoke(3,"LaMa INT8 正在修复");
-            using var result=session.Run([NamedOnnxValue.CreateFromTensor("input",input)],["output"],run);
+            report?.Invoke(3,$"LaMa {edit.Precision} 正在修复");
+            // The FP32 export takes separate RGB and mask planes and returns pixel values in [0,255].
+            bool split=edit.Precision==RepairPrecision.FP32;
+            NamedOnnxValue[] inputs=split?
+                [NamedOnnxValue.CreateFromTensor("image",new DenseTensor<float>(input.Buffer[..(3*Area)],new[]{1,3,N,N})),
+                 NamedOnnxValue.CreateFromTensor("mask",new DenseTensor<float>(input.Buffer[(3*Area)..],new[]{1,1,N,N}))]
+                :[NamedOnnxValue.CreateFromTensor("input",input)];
+            using var result=session.Run(inputs,["output"],run);
             token.ThrowIfCancellationRequested();
             var values=result.First().AsTensor<float>();
+            if(values.Length!=Area*3)throw new InvalidDataException("修复模型输出尺寸不正确。");
             var patch=new byte[Area*3];
             int i=0;
-            foreach(float value in values)patch[i++]=(byte)Math.Clamp(MathF.Round(value*255),0,255);
+            float scale=split?1f:255f;
+            foreach(float value in values)patch[i++]=(byte)Math.Clamp(MathF.Round(value*scale),0,255);
             return patch;
         }
         catch(OnnxRuntimeException){token.ThrowIfCancellationRequested();throw;}

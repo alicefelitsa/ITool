@@ -396,17 +396,18 @@ public partial class MainWindow : Window
         var processing=file;
         try
         {
-            if(append is Cutout { Mode:2, Balanced:true })
+            var package=append is Cutout {Mode:2,Balanced:true}?AiMask.Standard:(append as Repair)?.Package;
+            if(package!=null)
             {
-                JobFile.Text="均衡模式 · U²-Net";
+                JobFile.Text=package.Name;
                 Stage.Text="正在检查本地模型…";
                 void Progress(int percent)=>Dispatcher.InvokeAsync(()=>{
-                    if(cancel?.Token!=token||token.IsCancellationRequested||JobFile.Text!="均衡模式 · U²-Net")return;
+                    if(cancel?.Token!=token||token.IsCancellationRequested||JobFile.Text!=package.Name)return;
                     Activity.IsIndeterminate=percent==100;
                     Activity.Value=percent;
-                    Stage.Text=percent==100?"正在校验并安装模型…":$"下载均衡模型 · {percent}%  /  157 MB";
+                    Stage.Text=percent==100?"正在校验并安装模型…":$"正在下载模型 · {percent}%  /  {package.DownloadSize}";
                 });
-                await Task.Run(()=>AiMask.Standard.EnsureAsync(Progress,token),token);
+                await Task.Run(()=>package.EnsureAsync(Progress,token),token);
                 token.ThrowIfCancellationRequested();
                 Activity.IsIndeterminate=true;
             }

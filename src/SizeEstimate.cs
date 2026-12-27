@@ -76,6 +76,11 @@ public partial class MainWindow
                     pending="去底后 PNG";
                     break;
                 case 4 when repair:
+                    if(AiRepair.IsChecked==true&&ModelStore.Current.ForRepair(SelectedPrecision) is {Installed:false})
+                    {
+                        SizeEstimate.Text="下载修复模型后可估算";
+                        return;
+                    }
                     pending="修复后";
                     break;
             }
