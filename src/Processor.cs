@@ -124,6 +124,7 @@ public static class Processor
             mask.Resize(new MagickGeometry(im.Width,im.Height){IgnoreAspectRatio=true});
             using var mp=mask.GetPixels();
             var alpha=mp.ToByteArray("R")!;
+            MatteEdges.Refine(data,alpha,w,h,cut.Quality,token);
             for(int i=0;i<w*h;i++) data[i*4+3]=(byte)((data[i*4+3]*alpha[i]+127)/255);
         }
         else

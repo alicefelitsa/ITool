@@ -77,8 +77,36 @@ static class ReleaseCases
         check(failed&&!File.Exists(Path.Combine(root,"outside.dll")),"reject path traversal in update");
     }
 
+    static void TestMatte(Action<bool,string> check)
+    {
+        foreach(var quality in Enum.GetValues<CutoutQuality>())
+        {
+            foreach(byte a in new byte[]{0,5,127,250,255})
+            {
+                byte[] mask=[a];
+                MatteEdges.Refine([10,20,30,255],mask,1,1,quality,default);
+                int expected=quality is CutoutQuality.Fast or CutoutQuality.Balanced?
+                    a switch {5=>0,250=>255,_=>a}:a;
+                check(mask[0]==expected,$"matte {quality} single pixel {a}");
+            }
+            byte[] edge=[0,0,0,64,255,255,255,255,255];
+            byte[] horizontal=[..edge],vertical=[..edge];
+            var pixels=new byte[edge.Length*4];
+            MatteEdges.Refine(pixels,horizontal,9,1,quality,default);
+            MatteEdges.Refine(pixels,vertical,1,9,quality,default);
+            check(horizontal.SequenceEqual(vertical)&&horizontal[3]==(quality==CutoutQuality.Legacy?64:115)
+                &&horizontal.Where((_,i)=>i!=3).SequenceEqual(edge.Where((_,i)=>i!=3)),
+                $"matte {quality} symmetric filtering and unchanged endpoints");
+        }
+        bool cancelled=false;
+        try{MatteEdges.Refine(new byte[4],[100],1,1,CutoutQuality.Fast,new CancellationToken(true));}
+        catch(OperationCanceledException){cancelled=true;}
+        check(cancelled,"cancel matte refinement");
+    }
+
     public static void Run(string root,Action<bool,string> check)
     {
+        TestMatte(check);
         var compact=new Inpaint.Region(245,538,352,663);
         byte[] scene=new byte[960*1280*4],selection=new byte[960*1280];
         int Side(Inpaint.Region box)=>Inpaint.ContextSide(box,960,1280,scene,selection);
