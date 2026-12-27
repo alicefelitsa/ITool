@@ -31,10 +31,21 @@ class Smoke
         if(args is ["--quality",var folderPath,var qualityMode])return QualityCases.Run(folderPath,qualityMode);
         try
         {
-            var app=new App {ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var workspace=Directory.CreateTempSubdirectory("ITool-test-");
+            try { return Run(args,workspace.FullName); }
+            finally { workspace.Delete(recursive:true); }
+        }
+        catch(Exception e){Console.WriteLine(e);return 1;}
+    }
+
+    static int Run(string[] args,string folder)
+    {
+        var app=new App {ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        try
+        {
             app.InitializeComponent();
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
-            var settingsFile=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+            var settingsFile=Path.Combine(folder,"window.json");
             var win=new MainWindow(settingsFile);
             win.ShowInTaskbar=false;
             win.Left=-5000;win.Top=-5000;
@@ -44,9 +55,8 @@ class Smoke
             bmp.Render(win);
             var enc=new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(bmp));
-            using(var output=File.Create("layout.png"))enc.Save(output);
-            
-            var folder=Directory.CreateTempSubdirectory().FullName;
+            using(var output=new MemoryStream())enc.Save(output);
+
             var modelFolder=Path.Combine(folder,"模型缓存");
             ModelStore.Current=new ModelStore(modelFolder);
             ReleaseCases.Run(folder,Check);
@@ -517,7 +527,7 @@ class Smoke
             bmp.Clear();bmp.Render(win);
             var zoomed=new PngBitmapEncoder();
             zoomed.Frames.Add(BitmapFrame.Create(bmp));
-            using(var output=File.Create("zoomed.png"))zoomed.Save(output);
+            using(var output=new MemoryStream())zoomed.Save(output);
             Click("FitButton");win.UpdateLayout();
             Check(viewport.HorizontalOffset==0&&viewport.VerticalOffset==0&&pan.X==0&&pan.Y==0,"fit resets pan");
 
@@ -1466,12 +1476,9 @@ class Smoke
             var maximized=new MainWindow(settingsFile);
             Check(maximized.WindowState==WindowState.Maximized,"restore maximized state");
             maximized.Close();
-            app.Shutdown();
-            File.Delete(settingsFile);
-            Directory.Delete(folder,true);
             return 0;
         }
-        catch(Exception e){Console.WriteLine(e);return 1;}
+        finally { app.Shutdown(); }
     }
 }
 
