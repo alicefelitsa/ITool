@@ -221,9 +221,11 @@
        </UniformGrid>
        <UniformGrid Name="AiChoice" Columns="3" Margin="-2,8,-2,0" Visibility="Collapsed">
         <RadioButton Name="FastCutout" Content="极速模式" IsChecked="True" Checked="ModeChanged" ToolTip="U²-Net P · 内置"/>
-        <RadioButton Name="BalancedCutout" Content="均衡模式" Checked="ModeChanged" ToolTip="U²-Net 标准版 · 首次应用下载"/>
-        <RadioButton Name="PreciseCutout" Content="高精度" Checked="ModeChanged" ToolTip="IS-Net 通用版 · 首次应用下载"/>
+        <RadioButton Name="BalancedCutout" Content="均衡模式" Checked="ModeChanged" ToolTip="IS-Net 通用版 · 首次应用下载"/>
+        <RadioButton Name="PreciseCutout" Content="高精度" Checked="ModeChanged" ToolTip="BiRefNet Lite · 适合精细边缘，耗时较长，建议预留 6 GB 内存"/>
        </UniformGrid>
+       <CheckBox Name="LegacyCutout" Content="使用已下载的旧版 U²-Net" Margin="0,8,0,0" Visibility="Collapsed"
+                 Checked="ModeChanged" Unchecked="ModeChanged"/>
        <TextBlock Name="Hint" Style="{StaticResource Label}" Margin="0,10,0,4"/>
        <DockPanel Name="Picker" Margin="0,6">
         <Border Name="Sample" Width="36" Height="36" Margin="0,0,9,0" CornerRadius="7" BorderBrush="#BBC7DC" BorderThickness="1" ToolTip="当前选中的颜色"/>
@@ -239,7 +241,7 @@
        <UniformGrid Name="RepairModes" Columns="3" Margin="-2,8,-2,0" Visibility="Collapsed">
         <RadioButton Name="FastRepair" Content="极速模式" IsChecked="True" Checked="RepairOptionChanged" ToolTip="LaMa INT8 · 内置"/>
         <RadioButton Name="BalancedRepair" Content="均衡模式" Checked="RepairOptionChanged" ToolTip="LaMa FP16"/>
-        <RadioButton Name="PreciseRepair" Content="高精度" Checked="RepairOptionChanged" ToolTip="LaMa FP32"/>
+        <RadioButton Name="PreciseRepair" Content="高精度" Checked="RepairOptionChanged" ToolTip="LaMa FP32 · 自动分区修复分散的水印"/>
        </UniformGrid>
        <TextBlock Name="RepairHint" Style="{StaticResource Label}" Margin="0,8,0,0"/>
        <Button Name="ChooseModel" Click="BrowseModel" Content="选择模型文件"/>

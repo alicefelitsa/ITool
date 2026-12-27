@@ -79,6 +79,28 @@ static class ReleaseCases
 
     public static void Run(string root,Action<bool,string> check)
     {
+        const int width=1200;
+        byte[] marks=new byte[width*800];
+        var regions=new List<Inpaint.Region>();
+        void Partition()
+        {
+            regions.Clear();
+            Inpaint.Split(marks,width,new(0,0,width-1,799),regions,3,default);
+        }
+        marks[0]=marks[799*width+1199]=marks[1199]=255;
+        Partition();
+        check(regions.Count==3&&regions.All(r=>r.Left==r.Right&&r.Top==r.Bottom),"separate distant marks at image edges");
+        Array.Clear(marks);
+        Array.Fill(marks,(byte)255,0,width);
+        Partition();
+        check(regions.Count==1&&regions[0].Right==1199,"do not split a continuous stroke");
+        Array.Clear(marks);
+        for(int y=0;y<800;y+=180)
+            for(int x=0;x<width;x+=180)marks[y*width+x]=255;
+        Partition();
+        check(regions.Count<=8&&Enumerable.Range(0,marks.Length).Where(i=>marks[i]!=0).All(i=>
+            regions.Count(r=>i%width>=r.Left&&i%width<=r.Right&&i/width>=r.Top&&i/width<=r.Bottom)==1),
+            "bounded partitions cover every marked pixel exactly once");
         TestUpdate(root,check);
         var desktop=Directory.CreateDirectory(Path.Combine(root,"测试桌面")).FullName;
         var app=Path.Combine(root,"ITool.exe");

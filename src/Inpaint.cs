@@ -33,7 +33,7 @@ public sealed record Repair : Edit
         stream.ReadExactly(data);
         return data;
     }
-    internal byte[]? Patch;
+    internal byte[][]? Patches;
 }
 
 public static class Inpaint
@@ -63,69 +63,129 @@ public static class Inpaint
         using(var source=image.GetPixels())pixels=source.ToByteArray(PixelMapping.BGRA)!;
         if(edit.Ai)
         {
-            // Fit the selection plus context into a square. Replicate image edges when necessary.
-            int span=Math.Max(right-left+1,bottom-top+1);
-            int side=Math.Min(Math.Max(w,h),Math.Max(128,span+span/2));
-            int Origin(int mid,int length)=>length<side?(length-side)/2:Math.Clamp(mid-side/2,0,length-side);
-            int ox=Origin((left+right)/2,w),oy=Origin((top+bottom)/2,h);
-            int Map(int v,int origin,int length)=>Math.Clamp(origin+(int)((v+.5)*side/N),0,length-1);
-            var patch=edit.Patch;
-            if(patch==null)
-            {
-                report?.Invoke(2,"准备修复区域");
-                var input=new DenseTensor<float>(new[]{1,4,N,N});
-                var data=input.Buffer.Span;
-                for(int y=0;y<N;y++)
-                for(int x=0;x<N;x++)
-                {
-                    int i=Map(y,oy,h)*w+Map(x,ox,w);
-                    if(mask[i]!=0){data[3*Area+y*N+x]=1;continue;}
-                    for(int c=0;c<3;c++)data[c*Area+y*N+x]=pixels[i*4+2-c]/255f;
-                }
-                // Project every marked pixel so even thin strokes survive downsampling.
-                for(int y=top;y<=bottom;y++)
-                for(int x=left;x<=right;x++)
-                {
-                    if(mask[y*w+x]==0)continue;
-                    int x1=(x-ox)*N/side,x2=((x-ox+1)*N-1)/side;
-                    int y1=(y-oy)*N/side,y2=((y-oy+1)*N-1)/side;
-                    for(int v=y1;v<=y2;v++)
-                    for(int u=x1;u<=x2;u++)
-                    {
-                        int k=v*N+u;
-                        data[k]=data[Area+k]=data[2*Area+k]=0;
-                        data[3*Area+k]=1;
-                    }
-                }
-                patch=Infer(input,edit,token,report);
-                edit.Patch=patch;
-            }
-            report?.Invoke(4,"合成修复区域");
-            for(int y=top;y<=bottom;y++)
+            var bounds=new Region(left,top,right,bottom);
+            var regions=new List<Region>();
+            if(edit.Precision==RepairPrecision.FP32)Split(mask,w,bounds,regions,3,token);
+            else regions.Add(bounds);
+            var cached=edit.Patches;
+            var patches=cached??new byte[regions.Count][];
+            if(cached==null)report?.Invoke(2,"准备修复区域");
+            using var session=cached==null?OpenModel(edit,token):null;
+            for(int index=0;index<regions.Count;index++)
             {
                 token.ThrowIfCancellationRequested();
-                for(int x=left;x<=right;x++)
-                {
-                    int i=y*w+x;
-                    if(mask[i]==0)continue;
-                    double u=Math.Clamp((x-ox+.5)*N/side-.5,0,N-1),v=Math.Clamp((y-oy+.5)*N/side-.5,0,N-1);
-                    int a=(int)u,b=(int)v;
-                    for(int c=0;c<3;c++)
-                    {
-                        int p=c*Area+b*N+a,dx=a<N-1?1:0,dy=b<N-1?N:0;
-                        double first=patch[p]+(patch[p+dx]-patch[p])*(u-a);
-                        double last=patch[p+dy]+(patch[p+dy+dx]-patch[p+dy])*(u-a);
-                        pixels[4*i+2-c]=(byte)Math.Round(first+(last-first)*(v-b));
-                    }
-                }
+                ApplyRegion(regions[index],index,patches,session,pixels,mask,edit,token,report);
             }
+            edit.Patches=patches;
+            report?.Invoke(4,"合成修复区域");
         }
         else Fill(pixels,mask,w,h,token);
         token.ThrowIfCancellationRequested();
         image.ReadPixels(pixels,new PixelReadSettings(image.Width,image.Height,StorageType.Char,"BGRA"));
     }
 
-    static byte[] Infer(DenseTensor<float> input,Repair edit,CancellationToken token,Action<int,string>? report)
+    internal readonly record struct Region(int Left,int Top,int Right,int Bottom);
+
+    // Split only across unmarked gaps. Three levels cap inference at eight passes.
+    internal static void Split(byte[] mask,int w,Region box,List<Region> result,int depth,CancellationToken token)
+    {
+        var (l,t,r,b)=box;
+        int x0=r,y0=b,x1=l,y1=t;
+        var cols=new bool[r-l+1];
+        var rows=new bool[b-t+1];
+        for(int y=t;y<=b;y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for(int x=l;x<=r;x++)
+            {
+                if(mask[y*w+x]==0)continue;
+                cols[x-l]=rows[y-t]=true;
+                x0=Math.Min(x0,x);x1=Math.Max(x1,x);
+                y0=Math.Min(y0,y);y1=Math.Max(y1,y);
+            }
+        }
+        var tight=new Region(x0,y0,x1,y1);
+        if(depth==0||Math.Max(x1-x0+1,y1-y0+1)*3/2<=N){result.Add(tight);return;}
+        static (int gap,int start) Gap(bool[] occupied,int offset)
+        {
+            int last=-1,gap=0,start=0;
+            for(int i=0;i<occupied.Length;i++)
+            {
+                if(!occupied[i])continue;
+                if(last>=0&&i-last-1>gap){gap=i-last-1;start=offset+i;}
+                last=i;
+            }
+            return (gap,start);
+        }
+        var (dx,cx)=Gap(cols,l);
+        var (dy,cy)=Gap(rows,t);
+        if(Math.Max(dx,dy)<48){result.Add(tight);return;}
+        Split(mask,w,dx>=dy?tight with {Right=cx-dx-1}:tight with {Bottom=cy-dy-1},result,depth-1,token);
+        Split(mask,w,dx>=dy?tight with {Left=cx}:tight with {Top=cy},result,depth-1,token);
+    }
+
+    static void ApplyRegion(Region region,int index,byte[][] patches,InferenceSession? session,byte[] pixels,
+        byte[] mask,Repair edit,CancellationToken token,Action<int,string>? report)
+    {
+        int w=edit.Width,h=edit.Height;
+        var (left,top,right,bottom)=region;
+        // Fit the selection plus context into a square. Replicate image edges when necessary.
+        int span=Math.Max(right-left+1,bottom-top+1);
+        int side=Math.Min(Math.Max(w,h),Math.Max(128,span+span/2));
+        int Origin(int mid,int length)=>length<side?(length-side)/2:Math.Clamp(mid-side/2,0,length-side);
+        int ox=Origin((left+right)/2,w),oy=Origin((top+bottom)/2,h);
+        int Map(int v,int origin,int length)=>Math.Clamp(origin+(int)((v+.5)*side/N),0,length-1);
+        var patch=patches[index];
+        if(patch==null)
+        {
+            var input=new DenseTensor<float>(new[]{1,4,N,N});
+            var data=input.Buffer.Span;
+            for(int y=0;y<N;y++)
+            for(int x=0;x<N;x++)
+            {
+                int i=Map(y,oy,h)*w+Map(x,ox,w);
+                if(mask[i]!=0){data[3*Area+y*N+x]=1;continue;}
+                for(int c=0;c<3;c++)data[c*Area+y*N+x]=pixels[i*4+2-c]/255f;
+            }
+            // Project every marked pixel so even thin strokes survive downsampling.
+            for(int y=top;y<=bottom;y++)
+            for(int x=left;x<=right;x++)
+            {
+                if(mask[y*w+x]==0)continue;
+                int x1=(x-ox)*N/side,x2=((x-ox+1)*N-1)/side;
+                int y1=(y-oy)*N/side,y2=((y-oy+1)*N-1)/side;
+                for(int v=y1;v<=y2;v++)
+                for(int u=x1;u<=x2;u++)
+                {
+                    int k=v*N+u;
+                    data[k]=data[Area+k]=data[2*Area+k]=0;
+                    data[3*Area+k]=1;
+                }
+            }
+            report?.Invoke(3,$"LaMa {edit.Precision} 正在修复 {index+1}/{patches.Length}");
+            patch=patches[index]=Infer(session!,input,edit,token);
+        }
+        for(int y=top;y<=bottom;y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for(int x=left;x<=right;x++)
+            {
+                int i=y*w+x;
+                if(mask[i]==0)continue;
+                double u=Math.Clamp((x-ox+.5)*N/side-.5,0,N-1),v=Math.Clamp((y-oy+.5)*N/side-.5,0,N-1);
+                int a=(int)u,b=(int)v;
+                for(int c=0;c<3;c++)
+                {
+                    int p=c*Area+b*N+a,dx=a<N-1?1:0,dy=b<N-1?N:0;
+                    double first=patch[p]+(patch[p+dx]-patch[p])*(u-a);
+                    double last=patch[p+dy]+(patch[p+dy+dx]-patch[p+dy])*(u-a);
+                    pixels[4*i+2-c]=(byte)Math.Round(first+(last-first)*(v-b));
+                }
+            }
+        }
+    }
+
+    static InferenceSession OpenModel(Repair edit,CancellationToken token)
     {
         var package=edit.Package;
         var path=package?.FilePath??ModelPath;
@@ -144,11 +204,18 @@ public static class Inpaint
         {
             using var options=new SessionOptions {IntraOpNumThreads=Math.Clamp(Environment.ProcessorCount/2,1,8)};
             using var loading=token.Register(()=>options.SetLoadCancellationFlag(true));
-            using var session=new InferenceSession(path,options);
+            return new InferenceSession(path,options);
+        }
+        catch(OnnxRuntimeException){token.ThrowIfCancellationRequested();throw;}
+    }
+
+    static byte[] Infer(InferenceSession session,DenseTensor<float> input,Repair edit,CancellationToken token)
+    {
+        try
+        {
             using var run=new RunOptions();
             using var stop=token.Register(()=>run.Terminate=true);
             token.ThrowIfCancellationRequested();
-            report?.Invoke(3,$"LaMa {edit.Precision} 正在修复");
             // The FP32 export takes separate RGB and mask planes and returns pixel values in [0,255].
             bool split=edit.Precision==RepairPrecision.FP32;
             NamedOnnxValue[] inputs=split?

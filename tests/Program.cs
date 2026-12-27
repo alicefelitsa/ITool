@@ -28,6 +28,7 @@ class Smoke
     [STAThread]
     static int Main(string[] args)
     {
+        if(args is ["--quality",var folderPath,var qualityMode])return QualityCases.Run(folderPath,qualityMode);
         try
         {
             var app=new App {ShutdownMode=ShutdownMode.OnExplicitShutdown};
@@ -790,6 +791,9 @@ class Smoke
             win.UpdateLayout();
             Check(fast.IsChecked==false&&modes[2].IsChecked==true&&Position(fast).Y==Position(balanced).Y,"balanced and fast model choices");
             Check(!Directory.Exists(modelFolder),"selecting balanced does not download");
+            var hint=(System.Windows.Controls.TextBlock)win.FindName("Hint");
+            Check(hint.Text.StartsWith("IS-Net")&&!((FrameworkElement)win.FindName("LegacyCutout")).IsVisible,
+                "balanced defaults to IS-Net on clean install");
             commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Click("Cancel");
             Check((string)combo.SelectedItem==Output.Original&&(!Directory.Exists(modelFolder)||!Directory.EnumerateFiles(modelFolder).Any()),"cancel balanced download without changes");
@@ -798,6 +802,7 @@ class Smoke
             Check(precise.IsVisible&&balanced.IsChecked==false&&fast.IsChecked==false&&Position(precise).Y==Position(fast).Y&&
                 Position(precise).X>Position(balanced).X,"three aligned cutout tiers");
             Check(!ModelStore.Current.ForCutout(CutoutQuality.Precise)!.Installed,"precise selection does not download");
+            Check(hint.Text.StartsWith("BiRefNet Lite"),"precise selects BiRefNet Lite");
             commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Click("Cancel");
             Check((string)combo.SelectedItem==Output.Original&&(!Directory.Exists(modelFolder)||!Directory.EnumerateFiles(modelFolder).Any()),"cancel precise download without changes");

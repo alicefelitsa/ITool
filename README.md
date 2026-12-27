@@ -1,4 +1,4 @@
-# ITool 1.8.1
+# ITool 1.9.0
 
 每个 Windows 用户首次启动时自动创建一次桌面快捷方式。删除后，重启、升级或移动软件目录都不会重新创建。保留快捷方式时，运行新位置的 ITool.exe 会更新软件创建的快捷方式路径。
 
@@ -19,6 +19,7 @@
 - 普通修复无需模型，从周围像素逐层填补，适合小字和简单背景。
 - AI 修复默认使用内置的 LaMa INT8 极速模式，完整解压后可直接离线使用。请保留 Models 文件夹内的两个模型。
 - 均衡模式使用 [LaMa FP16](https://github.com/alicefelitsa/ITool/releases/tag/models-lama-fp16-v1)，下载约 90.5 MB。高精度使用 [LaMa FP32](https://github.com/alicefelitsa/ITool/releases/tag/models-lama-fp32-v1)，下载约 181.2 MB。精度指模型数值精度，实际修复效果取决于图片和标记范围。
+- 高精度模式在标记相距较远时沿空白处分区，每区独立用 512 × 512 修复，最多 8 区。原有 LaMa FP32 可直接复用，多区处理会更慢。
 - 首次点击「修复当前图片」只下载所选档位，校验后继续修复。取消下载会保留标记。模型保存在程序目录下的 Models 文件夹，之后可以离线使用，升级软件无需重复下载。
 - AI 使用 512 × 512 的局部上下文推测被覆盖的画面，大范围或相隔较远的水印建议分次修复。此功能无法还原被遮挡的原始细节。建议仅处理自己拥有或获准编辑的图片。
 
@@ -27,8 +28,8 @@
 在「去除背景」中选择「AI智能抠图」，勾选图片，选择模式后点击「应用到选中图片」。建议导出 PNG。
 
 - 极速模式默认启用，内置 U²-Net P，可直接离线使用。
-- 均衡模式使用标准版 U²-Net，独立模型包约 157 MB。
-- 高精度使用 [IS-Net 通用版](https://github.com/alicefelitsa/ITool/releases/tag/models-isnet-v1)，独立模型包约 156.2 MB。模型以 1024 × 1024 分析主体，处理较慢、内存需求较高，导出仍保留当前图片尺寸。
+- 均衡模式使用 [IS-Net 通用版](https://github.com/alicefelitsa/ITool/releases/tag/models-isnet-v1)，约 156.2 MB，沿用原高精度档的下载。已有标准版 U²-Net 的用户可在均衡档勾选旧版模型。
+- 高精度使用 [BiRefNet Lite](https://github.com/alicefelitsa/ITool/releases/tag/models-birefnet-lite-v1)，约 157.2 MB。适合人像、发丝等细节，CPU 处理较慢，建议预留至少 6 GB 可用内存。均衡与高精度均以 1024 × 1024 分析主体，导出保留当前图片尺寸。
 
 首次应用时只从 GitHub Releases 下载所选档位的模型包，支持取消。校验完成后自动继续处理。模型保存在程序目录下的 Models 文件夹，后续可以离线使用，升级软件也能复用。下载失败可重试或切回极速模式。
 
@@ -57,13 +58,17 @@ U²-Net (Qin et al., 2020) https://github.com/xuebinqin/U-2-Net
 模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
 SHA256 309C8469258DDA742793DCE0EBEA8E6DD393174F89934733ECC8B14C76F4DDD8
 
-均衡模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx
+旧版均衡模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx
 SHA256 8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491
 独立模型包 https://github.com/alicefelitsa/ITool/releases/tag/models-u2net-v1
 
 IS-Net (Qin et al., 2022) https://github.com/xuebinqin/DIS
-高精度模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
+均衡模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
 SHA256 60920E99C45464F2BA57BEE2AD08C919A52BBF852739E96947FBB4358C0D964A
+
+BiRefNet Lite (Zheng et al.) MIT 许可，原始 ONNX 文件仅重命名为 birefnet-lite.onnx。
+https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/tree/de15b22ba131738a16dff04aab8bdf8dc32e3ac1
+SHA256 5600024376F572A557870A5EB0AFB1E5961636BEF4E1E22132025467D0F03333
 
 LaMa 模型来源 https://huggingface.co/g-ronimo/lama/tree/7be723c92809c3b52f1bc11c1c403081b5243656
 

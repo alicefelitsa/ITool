@@ -6,7 +6,7 @@ $releases=Get-ChildItem -LiteralPath $root.FullName -File |
     Where-Object Name -Match '^(ITool|ImageTool)-\d+\.\d+(\.\d+)?-win-x64\.zip$' |
     Sort-Object {[version]($_.Name.Split('-')[1])} -Descending
 $latest=($releases | Select-Object -First 1).Name -replace '-win-x64\.zip$',''
-$optional='u2net.onnx','isnet-general-use.onnx','lama_512_fp16.onnx','lama_fp32.onnx'
+$optional='u2net.onnx','birefnet-lite.onnx','isnet-general-use.onnx','lama_512_fp16.onnx','lama_fp32.onnx'
 foreach($zipFile in ($releases|Select-Object -Skip 1)){
     $product,$tag=$zipFile.Name.Split('-')[0,1]
     $name=if($tag -eq '1.1'){'ImageTool'}else{"$product-$tag"}

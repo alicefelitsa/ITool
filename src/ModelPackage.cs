@@ -17,7 +17,7 @@ internal sealed class ModelStore(string directory)
     internal bool MigrateFrom(string legacy)
     {
         bool complete=true;
-        foreach(var model in new[]{standard,precise,fp16,fp32})
+        foreach(var model in new[]{standard,isnet,fp16,fp32})
         {
             try { model.MigrateFrom(legacy); }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -30,12 +30,15 @@ internal sealed class ModelStore(string directory)
     readonly ModelPackage standard=new(directory,"U²-Net","models-u2net-v1/ITool-U2Net-v1.zip",
         164654882,"6D1BF2C83A57683EE75D0FFF17CC32DC48E38F167E445CE9062E1BCBA0FBBCDF",
         "u2net.onnx",175997641,"8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491");
-    readonly ModelPackage precise=new(directory,"IS-Net","models-isnet-v1/ITool-ISNet-v1.zip",
+    readonly ModelPackage isnet=new(directory,"IS-Net","models-isnet-v1/ITool-ISNet-v1.zip",
         163784269,"2D7066B7E9C7DD57216B705D86B1F464A5931BB0643838735F6F5E4F1D3E3C48",
         "isnet-general-use.onnx",178648008,"60920E99C45464F2BA57BEE2AD08C919A52BBF852739E96947FBB4358C0D964A");
+    readonly ModelPackage lite=new(directory,"BiRefNet Lite","models-birefnet-lite-v1/BiRefNet-Lite-v1.zip",
+        164882452,"79B97E9FFB5424BCE55614704158D9200D29843E158591CDF53BFF0ABF140058",
+        "birefnet-lite.onnx",224005088,"5600024376F572A557870A5EB0AFB1E5961636BEF4E1E22132025467D0F03333");
     internal ModelPackage? ForCutout(CutoutQuality quality)=>quality switch
     {
-        CutoutQuality.Balanced=>standard, CutoutQuality.Precise=>precise, _=>null
+        CutoutQuality.Legacy=>standard, CutoutQuality.Balanced=>isnet, CutoutQuality.Precise=>lite, _=>null
     };
     readonly ModelPackage fp16=new(directory,"LaMa FP16","models-lama-fp16-v1/lama_512_fp16-v1.zip",
         94892082,"E99E7DE8279381147546491CC6344C3AD78106C0DCB33F3B6C459875F006CAC9",
