@@ -124,21 +124,18 @@ public static class Inpaint
         Split(mask,w,dx>=dy?tight with {Left=cx}:tight with {Top=cy},result,depth-1,token);
     }
 
-    internal static int ContextSide(Region region,int w,int h,RepairPrecision precision,byte[] pixels,byte[] mask)
+    internal static int ContextSide(Region region,int w,int h,byte[] pixels,byte[] mask)
     {
         int width=region.Right-region.Left+1,height=region.Bottom-region.Top+1;
         int span=Math.Max(width,height);
         int side=Math.Max(128,span+span/2);
-        if(precision is RepairPrecision.FP16 or RepairPrecision.FP32)
-        {
-            // Taper from 4x for compact marks to the original 1.5x at 3:1.
-            // Extra context must not introduce downsampling on large selections.
-            int shortSide=Math.Min(width,height);
-            int context=Math.Min(4*span,6*shortSide-span/2);
-            int expanded=Math.Min(Math.Min(w,h),Math.Min(N,context));
-            if(expanded>side && !HighlyTextured(region,w,h,pixels,mask))
-                side=expanded;
-        }
+        // Taper from 4x for compact marks to the original 1.5x at 3:1.
+        // Extra context must not introduce downsampling on large selections.
+        int shortSide=Math.Min(width,height);
+        int context=Math.Min(4*span,6*shortSide-span/2);
+        int expanded=Math.Min(Math.Min(w,h),Math.Min(N,context));
+        if(expanded>side && !HighlyTextured(region,w,h,pixels,mask))
+            side=expanded;
         return Math.Min(Math.Max(w,h),side);
     }
 
@@ -175,7 +172,7 @@ public static class Inpaint
         int w=edit.Width,h=edit.Height;
         var (left,top,right,bottom)=region;
         // Fit the selection plus context into a square. Replicate image edges when necessary.
-        int side=ContextSide(region,w,h,edit.Precision,pixels,mask);
+        int side=ContextSide(region,w,h,pixels,mask);
         int Origin(int mid,int length)=>length<side?(length-side)/2:Math.Clamp(mid-side/2,0,length-side);
         int ox=Origin((left+right)/2,w),oy=Origin((top+bottom)/2,h);
         int Map(int v,int origin,int length)=>Math.Clamp(origin+(int)((v+.5)*side/N),0,length-1);

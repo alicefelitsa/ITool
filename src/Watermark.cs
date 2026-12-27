@@ -330,9 +330,8 @@ public partial class MainWindow
         RepairHint.Text=!ai?"适合纯色或渐变背景。":
             package!=null?(package.Installed?$"{package.Name} 已就绪，可离线使用。":$"{SelectedPrecision} 首次修复下载 {package.DownloadSize}。"):
             available?"内置 LaMa INT8，可离线使用。":"缺少模型，请选择模型文件。";
-        RepairHint.ToolTip=ai&&SelectedPrecision==RepairPrecision.FP32?"最多分 8 区，自动调整每区的参考范围，只修改标记内的像素。":
-            ai&&SelectedPrecision==RepairPrecision.FP16?"自动调整参考范围。多处标记一起修复，相距较远时建议使用高精度。":
-            ai?$"使用本地 LaMa {SelectedPrecision} 模型。":"普通修复无需模型。";
+        RepairHint.ToolTip=!ai?"普通修复无需模型。":SelectedPrecision==RepairPrecision.FP32?"最多分 8 区，自动调整每区的参考范围，只修改标记内的像素。":
+            "自动调整参考范围。多处标记一起修复，相距较远时建议使用高精度。";
         PenOptions.Visibility=Show(RectangleTool.IsChecked!=true);
         MarkHint.Text=RectangleTool.IsChecked==true?"选中矩形后按 Delete 删除。":
             EraserTool.IsChecked==true?"擦除红色标记，保留原图。":"涂红要修复的区域。";

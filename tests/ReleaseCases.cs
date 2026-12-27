@@ -81,23 +81,18 @@ static class ReleaseCases
     {
         var compact=new Inpaint.Region(245,538,352,663);
         byte[] scene=new byte[960*1280*4],selection=new byte[960*1280];
-        int Side(Inpaint.Region box,RepairPrecision precision=RepairPrecision.FP32)=>
-            Inpaint.ContextSide(box,960,1280,precision,scene,selection);
-        check(Side(compact)==504,"compact FP32 mask uses fourfold context");
-        check(Side(compact,RepairPrecision.FP16)==504,"balanced uses fourfold context on compact marks");
-        check(Side(compact,RepairPrecision.INT8)==189,"unchanged fast repair context");
-        check(Side(new(0,0,103,31),RepairPrecision.FP16)==156,"balanced keeps long mark resolution");
+        int Side(Inpaint.Region box)=>Inpaint.ContextSide(box,960,1280,scene,selection);
+        check(Side(compact)==504,"all AI repair modes use fourfold context on compact marks");
         int Context(int w,int h)=>Side(new(0,0,w-1,h-1));
         check(Context(104,32)==156&&Context(32,104)==156,"long marks keep original context in both directions");
         check(Context(120,60)==300&&Context(120,40)==180&&Context(120,100)==480,
             "padding tapers with aspect ratio");
         check(Context(500,10)==750&&Context(200,190)==512,"large marks keep existing resolution");
-        check(Context(1,1)==128&&Inpaint.ContextSide(new(0,0,20,20),32,60,RepairPrecision.FP32,scene,selection)==60,
+        check(Context(1,1)==128&&Inpaint.ContextSide(new(0,0,20,20),32,60,scene,selection)==60,
             "context handles tiny images");
         for(int y=500;y<700;y++)
         for(int x=210;x<390;x++)scene[(y*960+x)*4]=(byte)((x+y)%2*255);
         check(Side(compact)==189,"preserve textured surroundings");
-        check(Side(compact,RepairPrecision.FP16)==189,"balanced preserves textured surroundings");
         Array.Fill(selection,(byte)1);
         check(Side(compact)==189,"no visible context keeps original scale");
         for(int y=500;y<700;y++)
