@@ -13,7 +13,7 @@ public record Resize(int Width, int Height, int Percent = 0) : Edit
 }
 public record Crop(int X, int Y, int Width, int Height) : Edit;
 public record Transform(string Kind) : Edit;
-public record Cutout(int Mode, Color Color, double Tolerance, string PreviousFormat = Output.Original) : Edit;
+public record Cutout(int Mode, Color Color, double Tolerance, string PreviousFormat = Output.Original, bool Balanced = false) : Edit;
 public record Output(string Format, int Quality, bool PreserveJpegQuality = true)
 {
     public const string Original = "原格式";
@@ -110,7 +110,7 @@ public static class Processor
         var data=Pixels(im);
         if(cut.Mode==2)
         {
-            var gray=AiMask.Predict(im,token,report);
+            var gray=AiMask.Predict(im,cut.Balanced,token,report);
             token.ThrowIfCancellationRequested();
             report?.Invoke(4,"合成透明背景");
             const uint size=AiMask.Size;

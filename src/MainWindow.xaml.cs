@@ -142,6 +142,7 @@ public partial class MainWindow : Window
         Dimensions.Visibility=Show(PixelMode.IsChecked==true);
         Scaling.Visibility=Show(PercentMode.IsChecked==true);
         Picker.Visibility=Show(BackgroundMode==1);
+        AiChoice.Visibility=Show(BackgroundMode==2);
         Threshold.Visibility=Show(BackgroundMode!=2);
         var targets=SelectedFiles();
         Commit.IsEnabled=Bitmap!=null&&!original&&!encoded&&(i is 1 or 2||targets.Length>0);
@@ -150,7 +151,8 @@ public partial class MainWindow : Window
         {
             0=>"自动从图片四角取色。",
             1=>"点击图片取色或输入 #RRGGBB。",
-            _=>"离线识别主体并移除背景。"
+            _ when BalancedCutout.IsChecked==true=>AiMask.Standard.Installed?"均衡模型已就绪，可离线使用。":"首次应用下载约 157 MB，之后可离线使用。",
+            _=>"内置极速模型，可离线使用。"
         };
         Commit.Content=i switch{
             4=>"修复当前图片",1=>"裁剪当前图片",2=>"预览导出效果",
@@ -394,6 +396,20 @@ public partial class MainWindow : Window
         var processing=file;
         try
         {
+            if(append is Cutout { Mode:2, Balanced:true })
+            {
+                JobFile.Text="均衡模式 · U²-Net";
+                Stage.Text="正在检查本地模型…";
+                void Progress(int percent)=>Dispatcher.InvokeAsync(()=>{
+                    if(cancel?.Token!=token||token.IsCancellationRequested||JobFile.Text!="均衡模式 · U²-Net")return;
+                    Activity.IsIndeterminate=percent==100;
+                    Activity.Value=percent;
+                    Stage.Text=percent==100?"正在校验并安装模型…":$"下载均衡模型 · {percent}%  /  157 MB";
+                });
+                await Task.Run(()=>AiMask.Standard.EnsureAsync(Progress,token),token);
+                token.ThrowIfCancellationRequested();
+                Activity.IsIndeterminate=true;
+            }
             Preview? result=null;
             int done=0;
             if(includeCurrent)
@@ -507,7 +523,8 @@ public partial class MainWindow : Window
         try{Sample.Background=new SolidColorBrush(SelectedColor());}catch{Sample.Background=null;}
         CutoutSettingsChanged();
     }
-    Cutout ReadCutout()=>new(BackgroundMode,BackgroundMode==1?SelectedColor():Colors.White,Tolerance.Value,Settings.Format);
+    Cutout ReadCutout()=>new(BackgroundMode,BackgroundMode==1?SelectedColor():Colors.White,Tolerance.Value,Settings.Format,
+        BackgroundMode==2&&BalancedCutout.IsChecked==true);
     void Apply(object s,RoutedEventArgs e)
     {
         try

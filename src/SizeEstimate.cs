@@ -65,7 +65,13 @@ public partial class MainWindow
                     }
                     break;
                 case CutoutTool when cutoutPending:
-                    edits=[..edits,ReadCutout()];
+                    var cutout=ReadCutout();
+                    if(cutout.Balanced&&!AiMask.Standard.Installed)
+                    {
+                        SizeEstimate.Text="下载均衡模型后可估算";
+                        return;
+                    }
+                    edits=[..edits,cutout];
                     output=output with {Format="PNG"};
                     pending="去底后 PNG";
                     break;
