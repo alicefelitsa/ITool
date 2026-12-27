@@ -57,6 +57,7 @@ public partial class MainWindow
                     pending="应用后";
                     break;
                 case 1:
+                    if(CW.Text.Length==0&&CH.Text.Length==0)break;
                     if(selection is not {} crop){SizeEstimate.Text="请检查裁剪范围";return;}
                     if(crop.Width!=PW||crop.Height!=PH)
                     {

@@ -567,6 +567,10 @@ class Smoke
             }
             Check(MainWindow.FormatSize(1024*1024-1).EndsWith(" KB")&&MainWindow.FormatSize(1024*1024).EndsWith(" MB"),"estimate KB MB boundary");
             CheckEstimate("预计导出",path);
+            bool NoCrop()=>!((FrameworkElement)win.FindName("Box")).IsVisible&&!Enabled("Commit")&&
+                ((System.Windows.Controls.TextBox)win.FindName("CW")).Text==""&&
+                ((System.Windows.Controls.TextBox)win.FindName("CH")).Text=="";
+            Check(NoCrop(),"crop starts empty");
             InvokeCrop("BeginCrop",30,40);
             InvokeCrop("DragCrop",129,119);
             Check(Selection()==new Crop(30,40,100,80),"initial crop");
@@ -626,7 +630,7 @@ class Smoke
             InvokeCrop("DragCrop",100,100);
             Check(Selection()==new Crop(100,100,150,150),"locked corner");
             ChooseAspect(0);
-            Check(Selection()==new Crop(0,0,400,300),"free crop restored");
+            Check(NoCrop(),"free crop starts empty");
             tools.SelectedIndex=0;
             win.UpdateLayout();
             Toggle(RowCheck(boxes.ItemContainerGenerator.ContainerFromIndex(0))!);
@@ -734,6 +738,7 @@ class Smoke
             ChooseAspect(0);
             InvokeCrop("BeginCrop",20,15);InvokeCrop("DragCrop",99,64);
             Click("Commit");Check(Width()==80,"first local crop");
+            Check(NoCrop(),"crop cleared after application");
             boxes.SelectedIndex=1;Finish();
             Check(Width()==150&&Selection()==new Crop(10,10,90,70),"second draft restored and uncropped");
             tools.SelectedIndex=0;Finish();
@@ -1266,6 +1271,11 @@ class Smoke
             boxes.SelectedIndex=0;Finish();
             tools.SelectedIndex=1;
             Check(Selection()==cropDraft,"crop survives tool and image switches");
+            InvokeCrop("BeginCrop",5,5);
+            Check(NoCrop(),"outside click cancels draft");
+            boxes.SelectedIndex=1;Finish();
+            boxes.SelectedIndex=0;Finish();
+            Check(NoCrop(),"cancelled crop stays cleared after image switch");
             tools.SelectedIndex=0;
             widthInput.Text="233";
             Click("Original");Click("Original");

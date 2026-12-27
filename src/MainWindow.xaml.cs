@@ -39,7 +39,7 @@ public partial class MainWindow : Window
     Point? start;
     Crop? selection, dragCrop;
     (int X,int Y) resize;
-    Point? panStart;
+    Point? panStart, cropPress;
     Vector initialOffset;
     MouseButton dragButton;
     int BackgroundMode=>AiBackground.IsChecked==true?2:SampleBackground.IsChecked==true?1:0;
@@ -477,7 +477,7 @@ public partial class MainWindow : Window
                 ((RadioButton)Aspect.Children[draft.Aspect]).IsChecked=true;
                 SetCrop(draft.Box.X,draft.Box.Y,draft.Box.Width,draft.Box.Height);
             }
-            else ResetCrop();
+            else ClearCrop();
             if(others.Length>0)Status.Text=$"已处理 {targets.Length} 张  ·  当前预览 {file.Name}";
             Status.ToolTip=Status.Text;
             SetZoom(null);
@@ -542,6 +542,7 @@ public partial class MainWindow : Window
         try
         {
             if(Tools.SelectedIndex==2){Refresh(preview:true);return;}
+            if(Tools.SelectedIndex==1&&selection==null)return;
             Edit edit=Tools.SelectedIndex switch{
                 0=>ReadResize(),
                 1=>new Crop(Number(CX,0),Number(CY,0),Number(CW),Number(CH)),
@@ -675,7 +676,18 @@ public partial class MainWindow : Window
     {
         if(!ready)return;
         aspectIndex=Aspect.Children.IndexOf((RadioButton)sender);
-        ResetCrop();
+        if(AspectValue==0)ClearCrop(discardDraft:true);
+        else ResetCrop();
+    }
+    void ClearCrop(bool discardDraft=false)
+    {
+        if(discardDraft&&displayed!=null)drafts.Remove(displayed);
+        updating=true;
+        CX.Text=CY.Text=PW>0?"0":"";
+        CW.Text=CH.Text="";
+        updating=false;
+        DrawBox();
+        if(Tools.SelectedIndex==1)UpdateEstimate();
     }
     void ResetCrop()
     {
@@ -698,11 +710,13 @@ public partial class MainWindow : Window
         Handles.Visibility=Visibility.Collapsed;
         Box.Visibility=Visibility.Collapsed;
         DrawMarkBox();
+        if(Tools.SelectedIndex==1)Commit.IsEnabled=false;
         if(PW==0||Tools.SelectedIndex!=1||original||encoded)return;
         if(!int.TryParse(CX.Text,out int x)||!int.TryParse(CY.Text,out int y)||!int.TryParse(CW.Text,out int w)||!int.TryParse(CH.Text,out int h)||w<=0||h<=0)return;
         if(x>=0&&y>=0&&w<=PW-x&&h<=PH-y)
         {
             selection=new Crop(x,y,w,h);
+            Commit.IsEnabled=w!=PW||h!=PH;
             DrawHandles(selection);
 
         }
@@ -756,6 +770,7 @@ public partial class MainWindow : Window
         else if(Tools.SelectedIndex==1&&CanvasBox.CaptureMouse())
         {
             BeginCrop(CropPoint(e));
+            if(dragCrop==null)cropPress=e.GetPosition(Viewport);
             e.Handled=true;
         }
         else if(Tools.SelectedIndex==3&&BackgroundMode==1)
@@ -773,7 +788,17 @@ public partial class MainWindow : Window
             return;
         }
         if(markStart!=null&&e.LeftButton==MouseButtonState.Pressed)ContinueMark(RectangleMode?CropPoint(e):Pixel(e));
-        if(start!=null&&e.LeftButton==MouseButtonState.Pressed)DragCrop(resize==default?Pixel(e):CropPoint(e));
+        if(start!=null&&e.LeftButton==MouseButtonState.Pressed)
+        {
+            if(cropPress is Point press)
+            {
+                var delta=e.GetPosition(Viewport)-press;
+                if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance&&
+                   Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+                cropPress=null;
+            }
+            DragCrop(resize==default?Pixel(e):CropPoint(e));
+        }
     }
     void BeginCrop(Point p)
     {
@@ -781,6 +806,7 @@ public partial class MainWindow : Window
         start=resize==default?new Point(Math.Floor(p.X),Math.Floor(p.Y)):p;
         dragButton=MouseButton.Left;
         dragCrop=resize!=default||Inside(p)?selection:null;
+        if(dragCrop==null)ClearCrop(discardDraft:true);
         CanvasBox.Cursor=resize!=default?ResizeCursor(resize):dragCrop!=null?grabbing:Cursors.Cross;
     }
     void DragCrop(Point b)
@@ -812,7 +838,7 @@ public partial class MainWindow : Window
     void ReleaseDrag(object s,MouseEventArgs e)
     {
         CancelMarkDrag();
-        start=panStart=null;
+        start=panStart=cropPress=null;
         dragCrop=null;
         resize=default;
         UpdatePreviewControls();
