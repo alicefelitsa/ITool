@@ -55,6 +55,23 @@ static class ReleaseCases
     public static void Run(string root,Action<bool,string> check)
     {
         TestUpdate(root,check);
+        var desktop=Directory.CreateDirectory(Path.Combine(root,"测试桌面")).FullName;
+        var app=Path.Combine(root,"ITool.exe");
+        var lnk=Path.Combine(desktop,"ITool.lnk");
+        File.Copy(Environment.ProcessPath!,app);
+        DesktopShortcut.Ensure(desktop,app);
+        check(File.Exists(lnk),"desktop shortcut created");
+        var initial=File.ReadAllBytes(lnk);
+        var stamp=File.GetLastWriteTimeUtc(lnk);
+        DesktopShortcut.Ensure(desktop,app);
+        check(File.GetLastWriteTimeUtc(lnk)==stamp&&Directory.GetFiles(desktop).Length==1,"desktop shortcut reused");
+        var moved=Path.Combine(desktop,"ITool.exe");
+        File.Move(app,moved);
+        DesktopShortcut.Ensure(desktop,moved);
+        check(!initial.SequenceEqual(File.ReadAllBytes(lnk)),"desktop shortcut refreshed after move");
+        File.WriteAllText(lnk,"custom");
+        DesktopShortcut.Ensure(desktop,moved);
+        check(File.ReadAllText(lnk)=="custom","custom desktop entry preserved");
         string folder=Directory.CreateDirectory(Path.Combine(root,"验收 数据 🖼")).FullName;
         string files=Directory.CreateDirectory(Path.Combine(folder,"生成")).FullName;
         string sample=Path.Combine(folder,"源 图.png");

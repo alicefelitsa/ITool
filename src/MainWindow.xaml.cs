@@ -51,7 +51,16 @@ public partial class MainWindow : Window
     FileInfo? Current=>(Queue.SelectedItem as QueueEntry)?.File;
     Output Settings=>new((string)Format.SelectedItem,(int)Quality.Value,PreserveJpeg.IsChecked==true);
     static Visibility Show(bool v)=>v?Visibility.Visible:Visibility.Collapsed;
-    public MainWindow():this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ITool","window.json")) {}
+    public MainWindow():this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ITool","window.json"))
+    {
+        ContentRendered+=FirstDisplay;
+    }
+    void FirstDisplay(object? sender,EventArgs e)
+    {
+        ContentRendered-=FirstDisplay;
+        DesktopShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.ProcessPath);
+        if(!PortableUpdate.RolledBack)_=CheckReleaseAsync(true,ReleaseUpdate.LatestAsync);
+    }
     public MainWindow(string settingsFile)
     {
         InitializeComponent();
@@ -335,6 +344,7 @@ public partial class MainWindow : Window
         Workspace.IsEnabled=!value;
         UpdateEstimate();
         Cursor=value?Cursors.Wait:null;
+        if(!value&&pendingOffer!=null)Dispatcher.InvokeAsync(ShowPendingOffer);
     }
 
     void ClearPreview()

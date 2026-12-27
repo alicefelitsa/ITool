@@ -113,16 +113,31 @@ public partial class MainWindow
         UpdateButton.Focus();
     }
 
-    async void CheckUpdates(object sender,RoutedEventArgs e)
+    ReleaseUpdate? pendingOffer;
+    bool checking,manualRequested;
+
+    void CheckUpdates(object sender,RoutedEventArgs e)
     {
         if(busy||!UpdateButton.IsEnabled)return;
-        UpdateButton.IsEnabled=false;
-        UpdateButton.Content="检查中…";
+        _=CheckReleaseAsync(false,ReleaseUpdate.LatestAsync);
+    }
+
+    internal async Task CheckReleaseAsync(bool automatic,Func<Task<ReleaseUpdate>> fetch)
+    {
+        if(!automatic)
+        {
+            manualRequested=true;
+            UpdateButton.IsEnabled=false;
+            UpdateButton.Content="检查中…";
+        }
+        if(checking)return;
+        checking=true;
         ReleaseUpdate latest;
-        try { latest=await ReleaseUpdate.LatestAsync(); }
+        bool report;
+        try { latest=await fetch(); report=manualRequested; }
         catch(Exception ex)
         {
-            if(IsVisible&&!busy)UpdateDialog("无法检查更新",ex switch
+            if(manualRequested&&IsVisible&&!busy)UpdateDialog("无法检查更新",ex switch
             {
                 OperationCanceledException=>"连接超时，请稍后重试。",
                 HttpRequestException=>"暂时无法访问 GitHub，请检查网络或稍后重试。",
@@ -132,16 +147,31 @@ public partial class MainWindow
         }
         finally
         {
+            checking=manualRequested=false;
             UpdateButton.Content="检查更新";
             UpdateButton.IsEnabled=!UpdatePanel.IsVisible;
         }
-        if(!IsVisible||busy)return;
+        if(!IsVisible)return;
         if(latest.Version<=ReleaseUpdate.Current)
-            UpdateDialog("已是最新版本",$"当前版本为 ITool {ReleaseUpdate.Current}，暂无可用更新。");
-        else if(latest.Download==null||latest.Digest?.Length!=64||latest.Size<=0)
-            UpdateDialog("更新包尚未就绪",$"发现 ITool {latest.Version}，请稍后再试。");
+        {
+            if(report&&!busy)UpdateDialog("已是最新版本",$"当前版本为 ITool {ReleaseUpdate.Current}，暂无可用更新。");
+        }
+        else if(latest.Download==null||latest.Digest?.Length!=64||!latest.Digest.All(Uri.IsHexDigit)||latest.Size is <=0 or >400_000_000)
+        {
+            if(report&&!busy)UpdateDialog("更新包尚未就绪",$"发现 ITool {latest.Version}，请稍后再试。");
+        }
         else
-            UpdateDialog($"发现新版本 {latest.Version}",$"当前版本 {ReleaseUpdate.Current}，下载大小 {latest.Size/1048576d:F1} MB。\n更新完成后将自动替换程序并重启。"+
+        {
+            pendingOffer=latest;
+            ShowPendingOffer();
+        }
+    }
+
+    void ShowPendingOffer()
+    {
+        if(!IsVisible||busy||pendingOffer is not {} latest)return;
+        pendingOffer=null;
+        UpdateDialog($"发现新版本 {latest.Version}",$"当前版本 {ReleaseUpdate.Current}，下载大小 {latest.Size/1048576d:F1} MB。\n更新完成后将自动替换程序并重启。"+
                 (Queue.Items.Count>0?"\n重启会清空图片队列，未导出的编辑会丢失。请先导出需要保留的图片。":""),latest);
     }
 

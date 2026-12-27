@@ -47,6 +47,21 @@ class Smoke
             
             var folder=Directory.CreateTempSubdirectory().FullName;
             ReleaseCases.Run(folder,Check);
+            var startupPanel=(FrameworkElement)win.FindName("UpdatePanel");
+            var same=new ReleaseUpdate(ReleaseUpdate.Current,null);
+            var newer=new ReleaseUpdate(new Version(99,0,0),"https://example.invalid",new string('a',64),100);
+            win.CheckReleaseAsync(true,()=>Task.FromResult(same)).GetAwaiter().GetResult();
+            Check(!startupPanel.IsVisible,"silent startup with current version");
+            win.CheckReleaseAsync(true,()=>Task.FromException<ReleaseUpdate>(new TimeoutException())).GetAwaiter().GetResult();
+            Check(!startupPanel.IsVisible,"silent offline startup");
+            win.CheckReleaseAsync(true,()=>Task.FromResult(newer with {Digest=null})).GetAwaiter().GetResult();
+            Check(!startupPanel.IsVisible,"silent incomplete release");
+            win.CheckReleaseAsync(true,()=>Task.FromResult(newer)).GetAwaiter().GetResult();
+            Check(startupPanel.IsVisible&&((System.Windows.Controls.Button)win.FindName("LaterButton")).IsVisible,"startup update offer");
+            Click("LaterButton");
+            win.CheckReleaseAsync(false,()=>Task.FromResult(same)).GetAwaiter().GetResult();
+            Check(startupPanel.IsVisible,"manual check reports current version");
+            Click("ConfirmUpdate");
             var path=Path.Combine(folder,"测试.png");
             using(var im=new MagickImage(MagickColors.White,400,300))
             {
