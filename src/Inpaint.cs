@@ -129,7 +129,7 @@ public static class Inpaint
         int width=region.Right-region.Left+1,height=region.Bottom-region.Top+1;
         int span=Math.Max(width,height);
         int side=Math.Max(128,span+span/2);
-        if(precision==RepairPrecision.FP32)
+        if(precision is RepairPrecision.FP16 or RepairPrecision.FP32)
         {
             // Taper from 4x for compact marks to the original 1.5x at 3:1.
             // Extra context must not introduce downsampling on large selections.

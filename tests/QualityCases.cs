@@ -13,19 +13,19 @@ static class QualityCases
             var original=Processor.View(path,[]).Bitmap;
             int w=original.PixelWidth,h=original.PixelHeight;
             byte[] reference=new byte[w*h*4],actual=new byte[w*h*4],mask=new byte[w*h];
-            bool repair=mode is "single" or "multi" or "compact";
+            bool repair=mode is "single" or "multi" or "compact" or "compact16";
             Edit operation;
             if(repair)
             {
                 original.CopyPixels(reference,w*4,0);
                 void Mark(int x,int y)
                 {
-                    var (mw,mh)=mode=="compact"?(108,126):(104,32);
+                    var (mw,mh)=mode is "compact" or "compact16"?(108,126):(104,32);
                     for(int j=0;j<mh;j++)Array.Fill(mask,(byte)255,(y+j)*w+x,mw);
                 }
                 Mark(w/6,h/4);
                 if(mode=="multi")Mark(w*3/4,h*3/4);
-                operation=new Repair(w,h,mask,true,RepairPrecision.FP32);
+                operation=new Repair(w,h,mask,true,mode=="compact16"?RepairPrecision.FP16:RepairPrecision.FP32);
             }
             else
             {

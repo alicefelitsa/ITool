@@ -84,8 +84,9 @@ static class ReleaseCases
         int Side(Inpaint.Region box,RepairPrecision precision=RepairPrecision.FP32)=>
             Inpaint.ContextSide(box,960,1280,precision,scene,selection);
         check(Side(compact)==504,"compact FP32 mask uses fourfold context");
-        foreach(var precision in new[]{RepairPrecision.INT8,RepairPrecision.FP16})
-            check(Side(compact,precision)==189,"unchanged repair context "+precision);
+        check(Side(compact,RepairPrecision.FP16)==504,"balanced uses fourfold context on compact marks");
+        check(Side(compact,RepairPrecision.INT8)==189,"unchanged fast repair context");
+        check(Side(new(0,0,103,31),RepairPrecision.FP16)==156,"balanced keeps long mark resolution");
         int Context(int w,int h)=>Side(new(0,0,w-1,h-1));
         check(Context(104,32)==156&&Context(32,104)==156,"long marks keep original context in both directions");
         check(Context(120,60)==300&&Context(120,40)==180&&Context(120,100)==480,
@@ -96,6 +97,7 @@ static class ReleaseCases
         for(int y=500;y<700;y++)
         for(int x=210;x<390;x++)scene[(y*960+x)*4]=(byte)((x+y)%2*255);
         check(Side(compact)==189,"preserve textured surroundings");
+        check(Side(compact,RepairPrecision.FP16)==189,"balanced preserves textured surroundings");
         Array.Fill(selection,(byte)1);
         check(Side(compact)==189,"no visible context keeps original scale");
         for(int y=500;y<700;y++)
