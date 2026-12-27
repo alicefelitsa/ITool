@@ -224,8 +224,6 @@
         <RadioButton Name="BalancedCutout" Content="均衡模式" Checked="ModeChanged" ToolTip="IS-Net 通用版 · 首次应用下载"/>
         <RadioButton Name="PreciseCutout" Content="高精度" Checked="ModeChanged" ToolTip="BiRefNet Lite · 适合精细边缘，耗时较长，建议预留 6 GB 内存"/>
        </UniformGrid>
-       <CheckBox Name="LegacyCutout" Content="使用已下载的旧版 U²-Net" Margin="0,8,0,0" Visibility="Collapsed"
-                 Checked="ModeChanged" Unchecked="ModeChanged"/>
        <TextBlock Name="Hint" Style="{StaticResource Label}" Margin="0,10,0,4"/>
        <DockPanel Name="Picker" Margin="0,6">
         <Border Name="Sample" Width="36" Height="36" Margin="0,0,9,0" CornerRadius="7" BorderBrush="#BBC7DC" BorderThickness="1" ToolTip="当前选中的颜色"/>

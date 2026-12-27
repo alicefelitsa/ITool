@@ -17,7 +17,7 @@ internal sealed class ModelStore(string directory)
     internal bool MigrateFrom(string legacy)
     {
         bool complete=true;
-        foreach(var model in new[]{standard,isnet,fp16,fp32})
+        foreach(var model in new[]{isnet,fp16,fp32})
         {
             try { model.MigrateFrom(legacy); }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -25,11 +25,23 @@ internal sealed class ModelStore(string directory)
                 complete=false;
             }
         }
+        // Remove only the retired standard weights, never the bundled u2netp.onnx.
+        foreach(var folder in new[]{directory,legacy})
+        {
+            try { RemoveRetiredModel(folder); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException){complete=false;}
+        }
         return complete;
     }
-    readonly ModelPackage standard=new(directory,"U²-Net","models-u2net-v1/ITool-U2Net-v1.zip",
-        164654882,"6D1BF2C83A57683EE75D0FFF17CC32DC48E38F167E445CE9062E1BCBA0FBBCDF",
-        "u2net.onnx",175997641,"8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491");
+    static void RemoveRetiredModel(string folder)
+    {
+        var file=new FileInfo(Path.Combine(folder,"u2net.onnx"));
+        if(!file.Exists||file.Length!=175997641||file.Attributes.HasFlag(FileAttributes.ReparsePoint)||
+            file.Directory!.Attributes.HasFlag(FileAttributes.ReparsePoint))return;
+        using var stream=file.Open(FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
+        if(Convert.ToHexString(SHA256.HashData(stream))=="8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491")
+            file.Delete();
+    }
     readonly ModelPackage isnet=new(directory,"IS-Net","models-isnet-v1/ITool-ISNet-v1.zip",
         163784269,"2D7066B7E9C7DD57216B705D86B1F464A5931BB0643838735F6F5E4F1D3E3C48",
         "isnet-general-use.onnx",178648008,"60920E99C45464F2BA57BEE2AD08C919A52BBF852739E96947FBB4358C0D964A");
@@ -38,7 +50,8 @@ internal sealed class ModelStore(string directory)
         "birefnet-lite.onnx",224005088,"5600024376F572A557870A5EB0AFB1E5961636BEF4E1E22132025467D0F03333");
     internal ModelPackage? ForCutout(CutoutQuality quality)=>quality switch
     {
-        CutoutQuality.Legacy=>standard, CutoutQuality.Balanced=>isnet, CutoutQuality.Precise=>lite, _=>null
+        CutoutQuality.Balanced=>isnet, CutoutQuality.Precise=>lite, CutoutQuality.Fast=>null,
+        _=>throw new ArgumentOutOfRangeException(nameof(quality))
     };
     readonly ModelPackage fp16=new(directory,"LaMa FP16","models-lama-fp16-v1/lama_512_fp16-v1.zip",
         94892082,"E99E7DE8279381147546491CC6344C3AD78106C0DCB33F3B6C459875F006CAC9",

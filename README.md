@@ -1,4 +1,4 @@
-# ITool 1.9.5
+# ITool 1.9.6
 
 每个 Windows 用户首次启动时自动创建一次桌面快捷方式。删除后，重启、升级或移动软件目录都不会重新创建。保留快捷方式时，运行新位置的 ITool.exe 会更新软件创建的快捷方式路径。
 
@@ -28,10 +28,10 @@
 
 在「去除背景」中选择「AI智能抠图」，勾选图片，选择模式后点击「应用到选中图片」。建议导出 PNG。
 
-三个档位均利用原图明暗细化半透明边缘。极速和均衡还会清理接近透明或不透明的残留，减少边缘灰雾。高精度保留更柔和的发丝细节。无需另装模型，均衡档的旧版 U²-Net 仍按原算法处理。
+三个档位均利用原图明暗细化半透明边缘。极速和均衡还会清理接近透明或不透明的残留，减少边缘灰雾。高精度保留更柔和的发丝细节。
 
 - 极速模式默认启用，内置 U²-Net P，可直接离线使用。
-- 均衡模式使用 [IS-Net 通用版](https://github.com/alicefelitsa/ITool/releases/tag/models-isnet-v1)，约 156.2 MB，沿用原高精度档的下载。已有标准版 U²-Net 的用户可在均衡档勾选旧版模型。
+- 均衡模式统一使用 [IS-Net 通用版](https://github.com/alicefelitsa/ITool/releases/tag/models-isnet-v1)，约 156.2 MB。已下载的 IS-Net 可直接复用。升级后启动时会清理校验通过的旧版标准模型 u2net.onnx，保留极速模型 u2netp.onnx。
 - 高精度使用 [BiRefNet Lite](https://github.com/alicefelitsa/ITool/releases/tag/models-birefnet-lite-v1)，约 157.2 MB。适合人像、发丝等细节，CPU 处理较慢，建议预留至少 6 GB 可用内存。均衡与高精度均以 1024 × 1024 分析主体，导出保留当前图片尺寸。
 
 首次应用时只从 GitHub Releases 下载所选档位的模型包，支持取消。校验完成后自动继续处理。模型保存在程序目录下的 Models 文件夹，后续可以离线使用，升级软件也能复用。下载失败可重试或切回极速模式。
@@ -60,10 +60,6 @@
 U²-Net (Qin et al., 2020) https://github.com/xuebinqin/U-2-Net
 模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
 SHA256 309C8469258DDA742793DCE0EBEA8E6DD393174F89934733ECC8B14C76F4DDD8
-
-旧版均衡模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx
-SHA256 8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491
-独立模型包 https://github.com/alicefelitsa/ITool/releases/tag/models-u2net-v1
 
 IS-Net (Qin et al., 2022) https://github.com/xuebinqin/DIS
 均衡模型来源 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx

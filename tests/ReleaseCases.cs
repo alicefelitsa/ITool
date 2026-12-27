@@ -36,6 +36,12 @@ static class ReleaseCases
         File.WriteAllBytes(old,bytes);
         package.MigrateFrom(legacy);
         check(!File.Exists(old)&&package.Valid(),"remove verified duplicate");
+        var store=new ModelStore(models);
+        File.WriteAllText(old,"custom");
+        check(store.MigrateFrom(legacy)&&File.ReadAllText(old)=="custom"&&package.Valid(),
+            "preserve unrelated files named u2net.onnx in both locations");
+        check(Enum.GetValues<CutoutQuality>().Length==3&&store.ForCutout(CutoutQuality.Balanced)?.Name=="IS-Net",
+            "three cutout tiers with IS-Net even when an old filename exists");
         File.WriteAllText(exe,"old");
         File.WriteAllText(custom,"untouched");
         void Stage()
@@ -94,7 +100,7 @@ static class ReleaseCases
             var pixels=new byte[edge.Length*4];
             MatteEdges.Refine(pixels,horizontal,9,1,quality,default);
             MatteEdges.Refine(pixels,vertical,1,9,quality,default);
-            check(horizontal.SequenceEqual(vertical)&&horizontal[3]==(quality==CutoutQuality.Legacy?64:115)
+            check(horizontal.SequenceEqual(vertical)&&horizontal[3]==115
                 &&horizontal.Where((_,i)=>i!=3).SequenceEqual(edge.Where((_,i)=>i!=3)),
                 $"matte {quality} symmetric filtering and unchanged endpoints");
         }

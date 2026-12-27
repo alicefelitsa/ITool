@@ -33,7 +33,6 @@ internal static class MatteEdges
 
     internal static void Refine(byte[] bgra,byte[] alpha,int width,int height,CutoutQuality quality,CancellationToken token)
     {
-        if(quality==CutoutQuality.Legacy)return;
         int r=Math.Clamp(Math.Max(width,height)/320,2,7);
         var moments=new Box(width,height,r);
         var coefficients=new Box(width,height,r);

@@ -44,9 +44,7 @@ public partial class MainWindow : Window
     MouseButton dragButton;
     int BackgroundMode=>AiBackground.IsChecked==true?2:SampleBackground.IsChecked==true?1:0;
     CutoutQuality SelectedCutoutQuality=>PreciseCutout.IsChecked==true?CutoutQuality.Precise:
-        BalancedCutout.IsChecked!=true?CutoutQuality.Fast:
-        LegacyCutout.IsChecked==true&&LegacyAvailable?CutoutQuality.Legacy:CutoutQuality.Balanced;
-    static bool LegacyAvailable=>ModelStore.Current.ForCutout(CutoutQuality.Legacy)!.Installed;
+        BalancedCutout.IsChecked==true?CutoutQuality.Balanced:CutoutQuality.Fast;
     bool Drawing=>!original&&!encoded&&(Tools.SelectedIndex is 1 or 4||Tools.SelectedIndex==3&&BackgroundMode==1);
     CancellationTokenSource? cancel;
     BitmapSource? Bitmap=>Picture.Source as BitmapSource;
@@ -63,7 +61,7 @@ public partial class MainWindow : Window
     {
         ContentRendered-=FirstDisplay;
         if(!ModelStore.Current.MigrateLegacyModels())
-            Status.ToolTip=Status.Text="部分模型迁移未完成，旧文件已保留。请检查 Models 写入权限和磁盘空间后重启。";
+            Status.ToolTip=Status.Text="部分模型迁移或清理未完成。请检查 Models 写入权限和磁盘空间后重启。";
         DesktopShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.ProcessPath,
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         if(!PortableUpdate.RolledBack)_=CheckReleaseAsync(true,ReleaseUpdate.LatestAsync);
@@ -152,7 +150,6 @@ public partial class MainWindow : Window
         Scaling.Visibility=Show(PercentMode.IsChecked==true);
         Picker.Visibility=Show(BackgroundMode==1);
         AiChoice.Visibility=Show(BackgroundMode==2);
-        LegacyCutout.Visibility=Show(BackgroundMode==2&&BalancedCutout.IsChecked==true&&LegacyAvailable);
         Threshold.Visibility=Show(BackgroundMode!=2);
         var targets=SelectedFiles();
         Commit.IsEnabled=Bitmap!=null&&!original&&!encoded&&(i is 1 or 2||targets.Length>0);

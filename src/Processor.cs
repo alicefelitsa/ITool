@@ -13,12 +13,12 @@ public record Resize(int Width, int Height, int Percent = 0) : Edit
 }
 public record Crop(int X, int Y, int Width, int Height) : Edit;
 public record Transform(string Kind) : Edit;
-public enum CutoutQuality { Fast, Balanced, Precise, Legacy }
+public enum CutoutQuality { Fast, Balanced, Precise }
 public record Cutout(int Mode, Color Color, double Tolerance, string PreviousFormat = Output.Original,
     CutoutQuality Quality = CutoutQuality.Fast) : Edit
 {
     internal ModelPackage? Package=>Mode==2?ModelStore.Current.ForCutout(Quality):null;
-    internal int MaskSize=>Quality is CutoutQuality.Fast or CutoutQuality.Legacy?320:1024;
+    internal int MaskSize=>Quality==CutoutQuality.Fast?320:1024;
 }
 public record Output(string Format, int Quality, bool PreserveJpegQuality = true)
 {

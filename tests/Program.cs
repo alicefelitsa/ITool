@@ -797,8 +797,8 @@ class Smoke
             Check(fast.IsChecked==false&&modes[2].IsChecked==true&&Position(fast).Y==Position(balanced).Y,"balanced and fast model choices");
             Check(!Directory.Exists(modelFolder),"selecting balanced does not download");
             var hint=(System.Windows.Controls.TextBlock)win.FindName("Hint");
-            Check(hint.Text.StartsWith("IS-Net")&&!((FrameworkElement)win.FindName("LegacyCutout")).IsVisible,
-                "balanced defaults to IS-Net on clean install");
+            Check(hint.Text.StartsWith("IS-Net")&&win.FindName("LegacyCutout")==null,
+                "balanced uses only IS-Net and has no legacy switch");
             commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Click("Cancel");
             Check((string)combo.SelectedItem==Output.Original&&(!Directory.Exists(modelFolder)||!Directory.EnumerateFiles(modelFolder).Any()),"cancel balanced download without changes");
