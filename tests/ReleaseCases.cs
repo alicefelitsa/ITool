@@ -16,10 +16,33 @@ static class ReleaseCases
         var exe=Path.Combine(target,"ITool.exe");
         var custom=Path.Combine(target,"我的照片.png");
         var extra=Path.Combine(target,"new.dll");
+        string legacy=Directory.CreateDirectory(Path.Combine(root,"legacy")).FullName;
+        string models=Path.Combine(target,"Models");
+        byte[] bytes=[1,2,3,4];
+        var package=new ModelPackage(models,"test","test",0,"","u2net.onnx",bytes.Length,
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+        string old=Path.Combine(legacy,"u2net.onnx");
+        File.WriteAllBytes(old,bytes);
+        File.WriteAllText(models,"blocked");
+        try {package.MigrateFrom(legacy);} catch(IOException){}
+        check(File.Exists(old),"migration preserves source on write failure");
+        File.Delete(models);
+        package.MigrateFrom(legacy);
+        check(!File.Exists(old)&&package.Valid(),"migrate verified model");
+        package.MigrateFrom(models);
+        File.WriteAllBytes(old,[4,3,2,1]);
+        try {package.MigrateFrom(legacy);} catch(InvalidDataException){}
+        check(File.Exists(old)&&package.Valid(),"preserve invalid legacy file and valid destination");
+        File.WriteAllBytes(old,bytes);
+        package.MigrateFrom(legacy);
+        check(!File.Exists(old)&&package.Valid(),"remove verified duplicate");
         File.WriteAllText(exe,"old");
         File.WriteAllText(custom,"untouched");
         void Stage()
         {
+            Directory.CreateDirectory(Path.Combine(source,"Models"));
+            File.WriteAllText(Path.Combine(source,"Models","u2net.onnx"),"unexpected");
+            File.WriteAllText(Path.Combine(source,"Models","u2netp.onnx"),"new");
             File.WriteAllText(Path.Combine(source,"ITool.exe"),"new");
             File.WriteAllText(Path.Combine(source,"new.dll"),"dependency");
         }
@@ -28,6 +51,7 @@ static class ReleaseCases
         try { PortableUpdate.ReplaceFiles(source,target,backup,()=>throw new IOException("failed restart")); }
         catch(IOException){failed=true;}
         check(failed&&File.ReadAllText(exe)=="old"&&!File.Exists(extra),"rollback on failed restart");
+        check(File.ReadAllBytes(package.FilePath).SequenceEqual(bytes),"rollback retains downloaded model");
         Stage();
         failed=false;
         using(var locked=File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.None))
@@ -39,6 +63,7 @@ static class ReleaseCases
         Stage();
         bool restarted=false;
         PortableUpdate.ReplaceFiles(source,target,backup,()=>restarted=true);
+        check(File.ReadAllBytes(package.FilePath).SequenceEqual(bytes)&&File.ReadAllText(Path.Combine(models,"u2netp.onnx"))=="new","update retains optional weights and refreshes builtins");
         check(restarted&&File.ReadAllText(exe)=="new"&&File.ReadAllText(custom)=="untouched"&&File.Exists(extra),"in-place update keeps personal files");
         using var bad=new MemoryStream();
         using(var zip=new ZipArchive(bad,ZipArchiveMode.Create,true))zip.CreateEntry("ITool/../outside.dll");

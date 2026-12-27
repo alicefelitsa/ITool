@@ -9,7 +9,8 @@ public partial class App : System.Windows.Application
             return;
         }
         PortableUpdate.ReadRestartInfo();
-        StartupUri=new Uri("MainWindow.xaml",UriKind.Relative);
+        // A host may have already supplied its own main window and model store.
+        if(MainWindow is null)StartupUri=new Uri("MainWindow.xaml",UriKind.Relative);
         base.OnStartup(e);
     }
 }

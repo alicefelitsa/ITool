@@ -103,6 +103,11 @@ internal static class PortableUpdate
             {
                 var rel=Path.GetRelativePath(source,path);
                 var dest=Path.Combine(target,rel);
+                // Only the bundled weights are managed by application updates.
+                var relative=rel.Replace('\\','/');
+                if(relative.StartsWith("Models/",StringComparison.OrdinalIgnoreCase)
+                    && relative.EndsWith(".onnx",StringComparison.OrdinalIgnoreCase)
+                    && !Required.Contains(relative,StringComparer.OrdinalIgnoreCase))continue;
                 var dir=Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();
                 string? old=null;

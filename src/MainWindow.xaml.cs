@@ -60,6 +60,8 @@ public partial class MainWindow : Window
     void FirstDisplay(object? sender,EventArgs e)
     {
         ContentRendered-=FirstDisplay;
+        if(!ModelStore.Current.MigrateLegacyModels())
+            Status.ToolTip=Status.Text="部分模型迁移未完成，旧文件已保留。请检查 Models 写入权限和磁盘空间后重启。";
         DesktopShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.ProcessPath,
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         if(!PortableUpdate.RolledBack)_=CheckReleaseAsync(true,ReleaseUpdate.LatestAsync);

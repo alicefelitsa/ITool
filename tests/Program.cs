@@ -30,7 +30,7 @@ class Smoke
     {
         try
         {
-            var app=new App();
+            var app=new App {ShutdownMode=ShutdownMode.OnExplicitShutdown};
             app.InitializeComponent();
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
             var settingsFile=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
@@ -1436,6 +1436,7 @@ class Smoke
             var maximized=new MainWindow(settingsFile);
             Check(maximized.WindowState==WindowState.Maximized,"restore maximized state");
             maximized.Close();
+            app.Shutdown();
             File.Delete(settingsFile);
             Directory.Delete(folder,true);
             return 0;

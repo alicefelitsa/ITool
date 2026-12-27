@@ -7,8 +7,26 @@ namespace ITool;
 
 internal sealed class ModelStore(string directory)
 {
-    internal static ModelStore Current {get;set;}=new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ITool","Models"));
+    internal static ModelStore Current {get;set;}=new(Path.Combine(AppContext.BaseDirectory,"Models"));
+    internal bool MigrateLegacyModels()
+    {
+        if(!Path.GetFullPath(directory).Equals(Path.Combine(AppContext.BaseDirectory,"Models"),StringComparison.OrdinalIgnoreCase))
+            return true;
+        return MigrateFrom(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ITool","Models"));
+    }
+    internal bool MigrateFrom(string legacy)
+    {
+        bool complete=true;
+        foreach(var model in new[]{standard,precise,fp16,fp32})
+        {
+            try { model.MigrateFrom(legacy); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                complete=false;
+            }
+        }
+        return complete;
+    }
     readonly ModelPackage standard=new(directory,"U²-Net","models-u2net-v1/ITool-U2Net-v1.zip",
         164654882,"6D1BF2C83A57683EE75D0FFF17CC32DC48E38F167E445CE9062E1BCBA0FBBCDF",
         "u2net.onnx",175997641,"8D10D2F3BB75AE3B6D527C77944FC5E7DCD94B29809D47A739A7A728A912B491");
@@ -43,6 +61,41 @@ internal sealed class ModelPackage(string directory,string name,string asset,lon
     internal string FilePath {get;}=Path.Combine(directory,filename);
     internal bool Installed=>new FileInfo(FilePath) is {Exists:true} file && file.Length==modelSize;
 
+    internal void MigrateFrom(string legacy)
+    {
+        var source=new FileInfo(Path.Combine(legacy,filename));
+        if(!source.Exists || source.FullName.Equals(Path.GetFullPath(FilePath),StringComparison.OrdinalIgnoreCase))return;
+        if(source.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+            source.Directory!.Attributes.HasFlag(FileAttributes.ReparsePoint))return;
+        bool Matches(Stream stream)=>stream.Length==modelSize && Convert.ToHexString(SHA256.HashData(stream))==modelHash;
+        var folder=Directory.CreateDirectory(directory);
+        if(folder.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();
+        using(var input=source.OpenRead())
+        {
+            if(!Matches(input))throw new InvalidDataException();
+            if(!Valid())
+            {
+                var temp=Path.Combine(directory,Path.GetRandomFileName());
+                try
+                {
+                    using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
+                    {
+                        input.Position=0;
+                        input.CopyTo(output);
+                        output.Position=0;
+                        if(!Matches(output))throw new InvalidDataException();
+                    }
+                    File.Move(temp,FilePath,true);
+                }
+                finally { File.Delete(temp); }
+            }
+        }
+        // Keep the verified destination open while removing the legacy copy.
+        using var installed=File.OpenRead(FilePath);
+        if(File.GetAttributes(FilePath).HasFlag(FileAttributes.ReparsePoint) || !Matches(installed))throw new InvalidDataException();
+        source.Delete();
+    }
+
     // Called on worker threads only. Never use the network while rendering history or estimating size.
     internal bool Valid()
     {
@@ -68,12 +121,12 @@ internal sealed class ModelPackage(string directory,string name,string asset,lon
             var ct=timeout.Token;
             try
             {
+                await using var package=new FileStream(temp+".zip",FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,81920,true);
                 using var request=new HttpRequestMessage(HttpMethod.Get,url);
                 request.Headers.UserAgent.ParseAdd($"ITool/{ReleaseUpdate.Current}");
                 using var response=await Client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
                 response.EnsureSuccessStatusCode();
                 await using var input=await response.Content.ReadAsStreamAsync(ct);
-                await using var package=new FileStream(temp+".zip",FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,81920,true);
                 var buffer=new byte[81920];
                 int last=-1,count;
                 while((count=await input.ReadAsync(buffer,ct))>0)
@@ -111,6 +164,7 @@ internal sealed class ModelPackage(string directory,string name,string asset,lon
             throw new IOException($"{name} 下载失败，请检查网络后重试，或使用极速模式。");
         }
         catch(InvalidDataException){throw new InvalidDataException($"{name} 模型包校验失败，请重试。");}
+        catch(UnauthorizedAccessException){throw new IOException("无法写入 Models，请将 ITool 移至可写目录。");}
         finally{gate.Release();}
     }
 }
