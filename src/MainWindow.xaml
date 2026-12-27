@@ -241,7 +241,7 @@
        <UniformGrid Name="RepairModes" Columns="3" Margin="-2,8,-2,0" Visibility="Collapsed">
         <RadioButton Name="FastRepair" Content="极速模式" IsChecked="True" Checked="RepairOptionChanged" ToolTip="LaMa INT8 · 内置"/>
         <RadioButton Name="BalancedRepair" Content="均衡模式" Checked="RepairOptionChanged" ToolTip="LaMa FP16"/>
-        <RadioButton Name="PreciseRepair" Content="高精度" Checked="RepairOptionChanged" ToolTip="LaMa FP32 · 自动分区修复分散的水印"/>
+        <RadioButton Name="PreciseRepair" Content="高精度" Checked="RepairOptionChanged" ToolTip="LaMa FP32 · 自动分区，按选区大小和形状调整参考范围"/>
        </UniformGrid>
        <TextBlock Name="RepairHint" Style="{StaticResource Label}" Margin="0,8,0,0"/>
        <Button Name="ChooseModel" Click="BrowseModel" Content="选择模型文件"/>

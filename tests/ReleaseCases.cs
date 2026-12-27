@@ -79,6 +79,31 @@ static class ReleaseCases
 
     public static void Run(string root,Action<bool,string> check)
     {
+        var compact=new Inpaint.Region(245,538,352,663);
+        byte[] scene=new byte[960*1280*4],selection=new byte[960*1280];
+        int Side(Inpaint.Region box,RepairPrecision precision=RepairPrecision.FP32)=>
+            Inpaint.ContextSide(box,960,1280,precision,scene,selection);
+        check(Side(compact)==504,"compact FP32 mask uses fourfold context");
+        foreach(var precision in new[]{RepairPrecision.INT8,RepairPrecision.FP16})
+            check(Side(compact,precision)==189,"unchanged repair context "+precision);
+        int Context(int w,int h)=>Side(new(0,0,w-1,h-1));
+        check(Context(104,32)==156&&Context(32,104)==156,"long marks keep original context in both directions");
+        check(Context(120,60)==300&&Context(120,40)==180&&Context(120,100)==480,
+            "padding tapers with aspect ratio");
+        check(Context(500,10)==750&&Context(200,190)==512,"large marks keep existing resolution");
+        check(Context(1,1)==128&&Inpaint.ContextSide(new(0,0,20,20),32,60,RepairPrecision.FP32,scene,selection)==60,
+            "context handles tiny images");
+        for(int y=500;y<700;y++)
+        for(int x=210;x<390;x++)scene[(y*960+x)*4]=(byte)((x+y)%2*255);
+        check(Side(compact)==189,"preserve textured surroundings");
+        Array.Fill(selection,(byte)1);
+        check(Side(compact)==189,"no visible context keeps original scale");
+        for(int y=500;y<700;y++)
+        for(int x=210;x<390;x++)
+            if(x<245||x>352||y<538||y>663)scene[(y*960+x)*4]=0;
+        Array.Clear(selection);
+        for(int y=538;y<=663;y++)Array.Fill(selection,(byte)1,y*960+245,108);
+        check(Side(compact)==504,"marked texture cannot change context");
         const int width=1200;
         byte[] marks=new byte[width*800];
         var regions=new List<Inpaint.Region>();

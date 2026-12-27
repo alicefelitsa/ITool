@@ -124,14 +124,58 @@ public static class Inpaint
         Split(mask,w,dx>=dy?tight with {Left=cx}:tight with {Top=cy},result,depth-1,token);
     }
 
+    internal static int ContextSide(Region region,int w,int h,RepairPrecision precision,byte[] pixels,byte[] mask)
+    {
+        int width=region.Right-region.Left+1,height=region.Bottom-region.Top+1;
+        int span=Math.Max(width,height);
+        int side=Math.Max(128,span+span/2);
+        if(precision==RepairPrecision.FP32)
+        {
+            // Taper from 4x for compact marks to the original 1.5x at 3:1.
+            // Extra context must not introduce downsampling on large selections.
+            int shortSide=Math.Min(width,height);
+            int context=Math.Min(4*span,6*shortSide-span/2);
+            int expanded=Math.Min(Math.Min(w,h),Math.Min(N,context));
+            if(expanded>side && !HighlyTextured(region,w,h,pixels,mask))
+                side=expanded;
+        }
+        return Math.Min(Math.Max(w,h),side);
+    }
+
+    // Keep local detail when many neighbouring pixels vary, but allow isolated
+    // contours to benefit from a wider view. Never sample marked pixels.
+    static bool HighlyTextured(Region box,int w,int h,byte[] pixels,byte[] mask)
+    {
+        var (l,t,r,b)=box;
+        int pad=Math.Clamp(Math.Min(r-l+1,b-t+1)/4,4,32);
+        int samples=0,edges=0;
+        void Compare(int i,int j)
+        {
+            if(mask[j]!=0)return;
+            int a=i*4,c=j*4;
+            int delta=Math.Abs(pixels[a]-pixels[c])+Math.Abs(pixels[a+1]-pixels[c+1])+Math.Abs(pixels[a+2]-pixels[c+2]);
+            if(delta>=27)edges++;
+            samples++;
+        }
+        for(int y=Math.Max(0,t-pad);y<=Math.Min(h-1,b+pad);y++)
+        for(int x=Math.Max(0,l-pad);x<=Math.Min(w-1,r+pad);x++)
+        {
+            if(x>=l&&x<=r&&y>=t&&y<=b)continue;
+            int i=y*w+x;
+            if(mask[i]!=0)continue;
+            if(x+1<w)Compare(i,i+1);
+            if(y+1<h)Compare(i,i+w);
+        }
+        return samples==0||edges*10>=samples;
+    }
+
     static void ApplyRegion(Region region,int index,byte[][] patches,InferenceSession? session,byte[] pixels,
         byte[] mask,Repair edit,CancellationToken token,Action<int,string>? report)
     {
         int w=edit.Width,h=edit.Height;
         var (left,top,right,bottom)=region;
         // Fit the selection plus context into a square. Replicate image edges when necessary.
-        int span=Math.Max(right-left+1,bottom-top+1);
-        int side=Math.Min(Math.Max(w,h),Math.Max(128,span+span/2));
+        int side=ContextSide(region,w,h,edit.Precision,pixels,mask);
         int Origin(int mid,int length)=>length<side?(length-side)/2:Math.Clamp(mid-side/2,0,length-side);
         int ox=Origin((left+right)/2,w),oy=Origin((top+bottom)/2,h);
         int Map(int v,int origin,int length)=>Math.Clamp(origin+(int)((v+.5)*side/N),0,length-1);
