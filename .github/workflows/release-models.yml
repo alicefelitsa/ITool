@@ -1,0 +1,50 @@
+name: Add AI model downloads to release notes
+
+on:
+  release:
+    types: [published, released]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: model-links-${{ github.event.release.id }}
+
+jobs:
+  model-links:
+    if: startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease && !github.event.release.draft
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add model links without replacing existing notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID"
+          $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
+          $release = Invoke-RestMethod -Uri $url -Headers $headers
+          if ($release.draft -or $release.prerelease -or $release.tag_name -notmatch '^v\d+\.\d+\.\d+$') { return }
+          $notes = [string]$release.body
+          if ($notes -match '(?m)^#{1,6}\s+AI\s*模型下载\s*$') { return }
+
+          $section = @'
+          ### AI 模型下载
+
+          极速模式已内置。均衡和高精度模式首次使用时会自动下载，已有模型可直接离线使用。
+
+          | 功能 | 档位 | 模型 | 下载 ZIP |
+          | --- | --- | --- | --- |
+          | AI智能抠图 | 均衡 | IS-Net | [下载（156.2 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-isnet-v1/ITool-ISNet-v1.zip) |
+          | AI智能抠图 | 高精度 | BiRefNet Lite | [下载（157.2 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-birefnet-lite-v1/BiRefNet-Lite-v1.zip) |
+          | 去水印 | 均衡 | LaMa FP16 | [下载（90.5 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-lama-fp16-v1/lama_512_fp16-v1.zip) |
+          | 去水印 | 高精度 | LaMa FP32 | [下载（181.2 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-lama-fp32-v1/lama_fp32-v1.zip) |
+
+          手动安装时，请将 ZIP 中的 `.onnx` 文件解压到 `ITool.exe` 同目录下的 `Models` 文件夹，保留原文件名。
+          '@
+          $pos = $notes.IndexOf('### 压缩包 SHA-256', [StringComparison]::Ordinal)
+          $body = if ($pos -ge 0) { $notes.Insert($pos, "$section`n`n") } else { "$notes`n`n$section" }
+          $json = @{body=$body} | ConvertTo-Json -Compress
+          $updated = Invoke-RestMethod -Method Patch -Uri $url -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $json
+          if ($updated.body.Replace("`r`n","`n") -cne $body.Replace("`r`n","`n")) { throw 'Release notes verification failed' }
