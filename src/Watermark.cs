@@ -279,7 +279,8 @@ public partial class MainWindow
     void HidePen(object sender,System.Windows.Input.MouseEventArgs e)=>PenRing.Visibility=Visibility.Collapsed;
     void ShowPen(Point position)
     {
-        if(Tools.SelectedIndex!=4||!Drawing||RectangleTool.IsChecked==true||panStart!=null||!CanvasBox.IsMouseOver)
+        if(Tools.SelectedIndex!=4||!Drawing||RectangleTool.IsChecked==true||panStart!=null||!CanvasBox.IsMouseOver||
+            markStart==null&&Keyboard.IsKeyDown(Key.Space))
         {
             PenRing.Visibility=Visibility.Collapsed;
             return;

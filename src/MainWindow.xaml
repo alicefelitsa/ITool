@@ -283,6 +283,7 @@
     </StackPanel>
     <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,12">
      <Button Name="Shrink" Content="−" Click="ZoomOut" Background="White"/><TextBlock Width="68" Name="Zoom" VerticalAlignment="Center" TextAlignment="Center"/><Button Name="Enlarge" Content="＋" Click="ZoomIn" Background="White"/><Button Name="FitButton" Content="适应窗口" Click="Fit" Background="White" Margin="8,0,0,0"/>
+     <TextBlock Name="PanHint" Text="右键拖动画面" Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="{StaticResource Muted}" ToolTip="按住空格切换手掌，左键拖动。也可直接按住右键或中键拖动。"/>
     </StackPanel>
    </Grid>
   </DockPanel>

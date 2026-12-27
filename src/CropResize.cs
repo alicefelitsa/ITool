@@ -34,18 +34,24 @@ public partial class MainWindow
 
     void CropCursor(object sender,QueryCursorEventArgs e)
     {
-        if(RectangleMode&&visibleLayer!=null&&panStart==null)
+        if(panStart!=null||Bitmap!=null&&!CanvasBox.IsMouseCaptured&&Keyboard.IsKeyDown(Key.Space))
+        {
+            e.Cursor=panStart!=null?grabbing:grab;
+            e.Handled=true;
+            return;
+        }
+        if(RectangleMode&&visibleLayer!=null)
         {
             var hit=MarkHit(CropPoint(e));
-            e.Cursor=markStart!=null?CanvasBox.Cursor:Keyboard.IsKeyDown(Key.Space)?grab:
+            e.Cursor=markStart!=null?CanvasBox.Cursor:
                 hit.Edge!=default?ResizeCursor(hit.Edge):hit.Box!=null?grab:Cursors.Cross;
             e.Handled=true;
             return;
         }
-        if(selection==null||start!=null||panStart!=null)return;
+        if(selection==null||start!=null)return;
         var p=CropPoint(e);
         var edge=HitEdges(p);
-        e.Cursor=Keyboard.IsKeyDown(Key.Space)?grab:edge!=default?ResizeCursor(edge):Inside(p)?grab:Cursors.Cross;
+        e.Cursor=edge!=default?ResizeCursor(edge):Inside(p)?grab:Cursors.Cross;
         e.Handled=true;
     }
 

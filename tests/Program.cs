@@ -899,6 +899,21 @@ class Smoke
                 return value[0];
             }
             CheckPanelFits("watermark rectangle");
+            Click("Enlarge");
+            var panHint=(FrameworkElement)win.FindName("PanHint");
+            Check(panHint.IsVisible,"show pan shortcut after zoom");
+            for(int i=0;i<3;i++)
+            {
+                ChooseTool(i);
+                void RightMouse(RoutedEvent routedEvent)=>imageArea.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                    System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount,System.Windows.Input.MouseButton.Right){RoutedEvent=routedEvent});
+                RightMouse(System.Windows.Input.Mouse.MouseDownEvent);
+                Check(imageArea.IsMouseCaptured&&imageArea.Cursor!=System.Windows.Input.Cursors.Cross,"right drag pans in marking tool "+i);
+                RightMouse(System.Windows.Input.Mouse.MouseUpEvent);
+                Check(!imageArea.IsMouseCaptured&&!((FrameworkElement)win.FindName("EraseMarks")).IsEnabled,"pan leaves no marks "+i);
+            }
+            Click("FitButton");
+            Check(panHint.IsVisible,"pan hint stays in place after fit");
             ChooseTool(1);
             CheckPanelFits("watermark brush");
             ChooseTool(0);

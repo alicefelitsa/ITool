@@ -80,6 +80,8 @@ public partial class MainWindow : Window
         DpiChanged+=(_,_)=>Dispatcher.InvokeAsync(FitChrome);
         RememberWindow(settingsFile);
         CanvasBox.AddHandler(Mouse.QueryCursorEvent,new QueryCursorEventHandler(CropCursor),true);
+        PreviewKeyUp+=(_,e)=>{if(e.Key==Key.Space)RefreshPointer();};
+        Activated+=(_,_)=>RefreshPointer();
         Empty.Cursor=Cursors.Arrow;
         for(int i=0;i<8;i++)
             Handles.Children.Add(new Border { Background=Brushes.White, BorderBrush=(Brush)FindResource("Accent"),
@@ -105,6 +107,7 @@ public partial class MainWindow : Window
     {
         bool hasImage=Current!=null&&Bitmap!=null;
         Shrink.IsEnabled=Enlarge.IsEnabled=FitButton.IsEnabled=hasImage;
+        PanHint.Visibility=Show(hasImage);
         if(!hasImage)Zoom.Text="";
         Viewport.Cursor=hasImage?grab:Cursors.Arrow;
         CanvasBox.Cursor=hasImage&&Drawing?Cursors.Cross:Viewport.Cursor;
@@ -730,7 +733,7 @@ public partial class MainWindow : Window
     void Down(object s,MouseButtonEventArgs e)
     {
         if(Bitmap==null||CanvasBox.IsMouseCaptured)return;
-        if(e.ChangedButton==MouseButton.Middle ||
+        if(e.ChangedButton is MouseButton.Middle or MouseButton.Right ||
            e.ChangedButton==MouseButton.Left&&(!Drawing||Keyboard.IsKeyDown(Key.Space)))
         {
             if(!CanvasBox.CaptureMouse())return;
@@ -738,6 +741,7 @@ public partial class MainWindow : Window
             panStart=e.GetPosition(Viewport);
             initialOffset=new(Pan.X-Viewport.HorizontalOffset,Pan.Y-Viewport.VerticalOffset);
             CanvasBox.Cursor=grabbing;
+            HidePen(s,e);
             e.Handled=true;
             return;
         }
@@ -812,6 +816,13 @@ public partial class MainWindow : Window
         dragCrop=null;
         resize=default;
         UpdatePreviewControls();
+        RefreshPointer();
+    }
+    void RefreshPointer()
+    {
+        if(Bitmap==null||!CanvasBox.IsMouseOver)return;
+        ShowPen(Mouse.GetPosition(CanvasBox));
+        Mouse.UpdateCursor();
     }
     void MoveImage(Vector offset)
     {
@@ -868,8 +879,9 @@ public partial class MainWindow : Window
             e.Handled=true;
             return;
         }
-        if(e.Key==Key.Space&&CanvasBox.IsMouseOver&&Keyboard.FocusedElement is not TextBox)
+        if(e.Key==Key.Space&&CanvasBox.IsMouseOver&&Bitmap!=null)
         {
+            if(!e.IsRepeat)RefreshPointer();
             e.Handled=true;
             return;
         }
