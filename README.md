@@ -12,6 +12,19 @@
 
 窗口会记住退出前的宽高与最大化状态（包括双击标题栏）。设置保存在 %LOCALAPPDATA%\ITool\window.json，升级时继续使用。
 
+## AI 模型下载
+
+极速模式的模型已内置。均衡和高精度模式首次使用时会自动下载所需模型。下载后即可离线使用。
+
+| 功能 | 档位 | 模型 | 下载 ZIP |
+| --- | --- | --- | --- |
+| AI智能抠图 | 均衡 | IS-Net | [下载（156.2 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-isnet-v1/ITool-ISNet-v1.zip) |
+| AI智能抠图 | 高精度 | BiRefNet Lite | [下载（157.2 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-birefnet-lite-v1/BiRefNet-Lite-v1.zip) |
+| 去水印 | 均衡 | LaMa FP16 | [下载（90.5 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-lama-fp16-v1/lama_512_fp16-v1.zip) |
+| 去水印 | 高精度 | LaMa FP32 | [下载（181.2 MB）](https://github.com/alicefelitsa/ITool/releases/download/models-lama-fp32-v1/lama_fp32-v1.zip) |
+
+手动安装时，请将 ZIP 中的 `.onnx` 文件解压到 `ITool.exe` 旁的 `Models` 文件夹，保留原文件名。
+
 ## 去除水印
 
 选择「去除水印」，在当前图片上用矩形或画笔标红水印，橡皮擦可以修正范围。矩形模式下点击选区，按 Delete 可单独删除带控制点的矩形。拖动框内可移动选区，拖动四角和四边可缩放，框外拖动可新增选区。橡皮擦擦到的矩形会转为自由标记。框选、移动、缩放、画笔、橡皮擦、删除和清空标记都支持 Ctrl+Z 撤销、Ctrl+Y 重做。一次拖动算一步，撤销修复可恢复修复前的标记。可多次标记，按住右键拖动画布。点击「修复当前图片」后查看结果，使用「查看原图」对比，可撤销和重做。未应用的标记不会导出，其他编辑改变图片后会清除相应标记。
