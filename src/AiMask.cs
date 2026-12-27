@@ -7,25 +7,25 @@ namespace ITool;
 
 internal static class AiMask
 {
-    public const int Size=320;
     static readonly string ModelPath=Path.Combine(AppContext.BaseDirectory,"Models","u2netp.onnx");
-    internal static ModelPackage Standard=>ModelStore.Current.Cutout;
-    static bool sessionBalanced;
+    static CutoutQuality sessionQuality;
     static readonly object Gate=new();
     static InferenceSession? session;
-    // 256 masks at 320 x 320 bytes use 25 MiB, independent of source resolution.
-    const int MaskLimit=256;
+    const int MaskBudget=25*1024*1024;
+    static int cachedBytes;
     static readonly Dictionary<string,byte[]> masks=new();
     static readonly Queue<string> order=new();
 
-    public static byte[] Predict(IMagickImage<byte> image,bool balanced,CancellationToken token,Action<int,string>? report)
+    public static byte[] Predict(IMagickImage<byte> image,Cutout cut,CancellationToken token,Action<int,string>? report)
     {
         token.ThrowIfCancellationRequested();
-        if(balanced&&!Standard.Valid())throw new FileNotFoundException("均衡模型缺失或损坏，请重新应用均衡模式。");
-        if(!balanced&&!File.Exists(ModelPath))throw new FileNotFoundException("缺少 Models/u2netp.onnx，请重新完整解压 ITool。");
-        string name=balanced?"U²-Net":"U²-Net P";
-        report?.Invoke(1,balanced?"准备图片 · 均衡模式":"准备图片 · 极速模式");
-        int n=Size,count=n*n;
+        var package=cut.Package;
+        if(package!=null&&!package.Valid())throw new FileNotFoundException($"{package.Name} 模型缺失或损坏，请重新应用抠图。");
+        if(package==null&&!File.Exists(ModelPath))throw new FileNotFoundException("缺少 Models/u2netp.onnx，请重新完整解压 ITool。");
+        string name=package?.Name??"U²-Net P";
+        bool precise=cut.Quality==CutoutQuality.Precise;
+        report?.Invoke(1,$"准备图片 · {name}");
+        int n=cut.MaskSize,count=n*n;
         using var small=image.Clone();
         small.Resize(new MagickGeometry((uint)n,(uint)n){IgnoreAspectRatio=true});
         using var pixels=small.GetPixels();
@@ -35,7 +35,8 @@ internal static class AiMask
         lock(Gate)
             if(masks.TryGetValue(digest,out var cached))return cached;
         var input=new DenseTensor<float>(new[]{1,3,n,n});
-        float[] mean=[.485f,.456f,.406f], std=[.229f,.224f,.225f];
+        float[] mean=precise?[.5f,.5f,.5f]:[.485f,.456f,.406f];
+        float[] std=precise?[1,1,1]:[.229f,.224f,.225f];
         float scale=Math.Max(1,(int)rgb.Max());
         var buffer=input.Buffer.Span;
         for(int ch=0;ch<3;ch++)
@@ -47,7 +48,7 @@ internal static class AiMask
             {
                 token.ThrowIfCancellationRequested();
                 if(masks.TryGetValue(digest,out var existing))return existing;
-                if(session==null||sessionBalanced!=balanced)
+                if(session==null||sessionQuality!=cut.Quality)
                 {
                     session?.Dispose();
                     session=null;
@@ -55,8 +56,8 @@ internal static class AiMask
                     report?.Invoke(2,$"加载模型 · {name}");
                     using var loading=token.Register(()=>options.SetLoadCancellationFlag(true));
                     token.ThrowIfCancellationRequested();
-                    session=new InferenceSession(balanced?Standard.FilePath:ModelPath,options);
-                    sessionBalanced=balanced;
+                    session=new InferenceSession(package?.FilePath??ModelPath,options);
+                    sessionQuality=cut.Quality;
                 }
                 token.ThrowIfCancellationRequested();
                 string key=session.InputMetadata.Keys.First();
@@ -64,7 +65,8 @@ internal static class AiMask
                 using var stopping=token.Register(()=>run.Terminate=true);
                 report?.Invoke(3,$"识别主体 · {name}");
                 token.ThrowIfCancellationRequested();
-                using var result=session.Run([NamedOnnxValue.CreateFromTensor(key,input)],[session.OutputMetadata.Keys.First()],run);
+                string output=precise?"output_image":session.OutputMetadata.Keys.First();
+                using var result=session.Run([NamedOnnxValue.CreateFromTensor(key,input)],[output],run);
                 token.ThrowIfCancellationRequested();
                 report?.Invoke(4,"计算透明度");
                 var values=result.First().AsTensor<float>().ToArray();
@@ -74,8 +76,10 @@ internal static class AiMask
                 if(range<0.00001f)throw new ArgumentException("未能识别主体，请尝试取色去底。");
                 for(int i=0;i<count;i++)gray[i]=(byte)Math.Clamp((values[i]-low)*255/range,0,255);
                 token.ThrowIfCancellationRequested();
-                if(order.Count>=MaskLimit)masks.Remove(order.Dequeue());
+                while(cachedBytes+gray.Length>MaskBudget)
+                    if(masks.Remove(order.Dequeue(),out var evicted))cachedBytes-=evicted.Length;
                 masks.Add(digest,gray);
+                cachedBytes+=gray.Length;
                 order.Enqueue(digest);
                 return gray;
             }

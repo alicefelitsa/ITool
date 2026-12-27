@@ -13,7 +13,13 @@ public record Resize(int Width, int Height, int Percent = 0) : Edit
 }
 public record Crop(int X, int Y, int Width, int Height) : Edit;
 public record Transform(string Kind) : Edit;
-public record Cutout(int Mode, Color Color, double Tolerance, string PreviousFormat = Output.Original, bool Balanced = false) : Edit;
+public enum CutoutQuality { Fast, Balanced, Precise }
+public record Cutout(int Mode, Color Color, double Tolerance, string PreviousFormat = Output.Original,
+    CutoutQuality Quality = CutoutQuality.Fast) : Edit
+{
+    internal ModelPackage? Package=>Mode==2?ModelStore.Current.ForCutout(Quality):null;
+    internal int MaskSize=>Quality==CutoutQuality.Precise?1024:320;
+}
 public record Output(string Format, int Quality, bool PreserveJpegQuality = true)
 {
     public const string Original = "原格式";
@@ -110,10 +116,10 @@ public static class Processor
         var data=Pixels(im);
         if(cut.Mode==2)
         {
-            var gray=AiMask.Predict(im,cut.Balanced,token,report);
+            var gray=AiMask.Predict(im,cut,token,report);
             token.ThrowIfCancellationRequested();
             report?.Invoke(4,"合成透明背景");
-            const uint size=AiMask.Size;
+            uint size=(uint)cut.MaskSize;
             using var mask=new MagickImage(gray,new PixelReadSettings(size,size,StorageType.Char,"I"));
             mask.Resize(new MagickGeometry(im.Width,im.Height){IgnoreAspectRatio=true});
             using var mp=mask.GetPixels();

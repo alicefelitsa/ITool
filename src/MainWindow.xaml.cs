@@ -43,6 +43,8 @@ public partial class MainWindow : Window
     Vector initialOffset;
     MouseButton dragButton;
     int BackgroundMode=>AiBackground.IsChecked==true?2:SampleBackground.IsChecked==true?1:0;
+    CutoutQuality SelectedCutoutQuality=>PreciseCutout.IsChecked==true?CutoutQuality.Precise:
+        BalancedCutout.IsChecked==true?CutoutQuality.Balanced:CutoutQuality.Fast;
     bool Drawing=>!original&&!encoded&&(Tools.SelectedIndex is 1 or 4||Tools.SelectedIndex==3&&BackgroundMode==1);
     CancellationTokenSource? cancel;
     BitmapSource? Bitmap=>Picture.Source as BitmapSource;
@@ -151,7 +153,8 @@ public partial class MainWindow : Window
         {
             0=>"自动从图片四角取色。",
             1=>"点击图片取色或输入 #RRGGBB。",
-            _ when BalancedCutout.IsChecked==true=>AiMask.Standard.Installed?"均衡模型已就绪，可离线使用。":"首次应用下载约 157 MB，之后可离线使用。",
+            _ when ModelStore.Current.ForCutout(SelectedCutoutQuality) is {} model=>model.Installed?
+                $"{model.Name} 已就绪，可离线使用。":$"{model.Name} 首次应用下载 {model.DownloadSize}。",
             _=>"内置极速模型，可离线使用。"
         };
         Commit.Content=i switch{
@@ -396,7 +399,7 @@ public partial class MainWindow : Window
         var processing=file;
         try
         {
-            var package=append is Cutout {Mode:2,Balanced:true}?AiMask.Standard:(append as Repair)?.Package;
+            var package=(append as Cutout)?.Package??(append as Repair)?.Package;
             if(package!=null)
             {
                 JobFile.Text=package.Name;
@@ -525,7 +528,7 @@ public partial class MainWindow : Window
         CutoutSettingsChanged();
     }
     Cutout ReadCutout()=>new(BackgroundMode,BackgroundMode==1?SelectedColor():Colors.White,Tolerance.Value,Settings.Format,
-        BackgroundMode==2&&BalancedCutout.IsChecked==true);
+        BackgroundMode==2?SelectedCutoutQuality:CutoutQuality.Fast);
     void Apply(object s,RoutedEventArgs e)
     {
         try

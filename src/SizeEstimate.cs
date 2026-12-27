@@ -66,9 +66,9 @@ public partial class MainWindow
                     break;
                 case CutoutTool when cutoutPending:
                     var cutout=ReadCutout();
-                    if(cutout.Balanced&&!AiMask.Standard.Installed)
+                    if(cutout.Package is {Installed:false} model)
                     {
-                        SizeEstimate.Text="下载均衡模型后可估算";
+                        SizeEstimate.Text=$"下载 {model.Name} 模型后可估算";
                         return;
                     }
                     edits=[..edits,cutout];

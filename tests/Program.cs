@@ -784,6 +784,7 @@ class Smoke
             var commit=(System.Windows.Controls.Button)win.FindName("Commit");
             var fast=(System.Windows.Controls.RadioButton)win.FindName("FastCutout");
             var balanced=(System.Windows.Controls.RadioButton)win.FindName("BalancedCutout");
+            var precise=(System.Windows.Controls.RadioButton)win.FindName("PreciseCutout");
             Check(commit.IsEnabled&&fast.IsVisible&&balanced.IsVisible&&fast.IsChecked==true,"built-in fast model");
             balanced.IsChecked=true;
             win.UpdateLayout();
@@ -792,6 +793,14 @@ class Smoke
             commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Click("Cancel");
             Check((string)combo.SelectedItem==Output.Original&&(!Directory.Exists(modelFolder)||!Directory.EnumerateFiles(modelFolder).Any()),"cancel balanced download without changes");
+            precise.IsChecked=true;
+            win.UpdateLayout();
+            Check(precise.IsVisible&&balanced.IsChecked==false&&fast.IsChecked==false&&Position(precise).Y==Position(fast).Y&&
+                Position(precise).X>Position(balanced).X,"three aligned cutout tiers");
+            Check(!ModelStore.Current.ForCutout(CutoutQuality.Precise)!.Installed,"precise selection does not download");
+            commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Click("Cancel");
+            Check((string)combo.SelectedItem==Output.Original&&(!Directory.Exists(modelFolder)||!Directory.EnumerateFiles(modelFolder).Any()),"cancel precise download without changes");
             fast.IsChecked=true;
             var before=((System.Windows.Controls.Image)win.FindName("Picture")).Source;
             var panel=(FrameworkElement)win.FindName("Processing");
@@ -806,27 +815,29 @@ class Smoke
             Check((string)combo.SelectedItem==Output.Original,"menu retains original after cancelled cutout");
             tools.SelectedIndex=3;
             Toggle(firstCheck);
-            if(args.Contains("--balanced"))
+            if(args.Contains("--balanced")||args.Contains("--precise"))
             {
-                balanced.IsChecked=true;
+                var quality=args.Contains("--precise")?CutoutQuality.Precise:CutoutQuality.Balanced;
+                var selectedModel=ModelStore.Current.ForCutout(quality)!;
+                (quality==CutoutQuality.Precise?precise:balanced).IsChecked=true;
                 commit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                var wait=System.Diagnostics.Stopwatch.StartNew();
-                while(panel.IsVisible&&wait.Elapsed.TotalMinutes<10)
-                {
-                    win.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
-                    Thread.Sleep(20);
-                }
+                Finish(900);
                 Console.WriteLine(((System.Windows.Controls.TextBlock)win.FindName("Status")).Text);
-                Check(AiMask.Standard.Valid()&&Directory.GetFiles(modelFolder).Length==1,"balanced package installed");
-                var stamp=File.GetLastWriteTimeUtc(AiMask.Standard.FilePath);
+                Check(selectedModel.Valid()&&Directory.GetFiles(modelFolder).Length==1,$"{quality} package installed");
+                var stamp=File.GetLastWriteTimeUtc(selectedModel.FilePath);
                 ModelStore.Current=new ModelStore(modelFolder);
-                Task.Run(()=>AiMask.Standard.EnsureAsync(_=>throw new Exception("unexpected download"),default)).GetAwaiter().GetResult();
-                Check(stamp==File.GetLastWriteTimeUtc(AiMask.Standard.FilePath),"balanced offline reuse");
+                var reloadedModel=ModelStore.Current.ForCutout(quality)!;
+                Task.Run(()=>reloadedModel.EnsureAsync(_=>throw new Exception("unexpected download"),default)).GetAwaiter().GetResult();
+                Check(stamp==File.GetLastWriteTimeUtc(reloadedModel.FilePath),$"{quality} offline reuse");
                 int runs=0;
-                var b=Processor.View(path,[new Cutout(2,Colors.White,0,Balanced:true)],report:(stage,msg)=>{if(stage==3)runs++;});
+                var operation=new Cutout(2,Colors.White,0,Quality:quality);
+                var b=Processor.View(path,[operation],report:(stage,msg)=>{if(stage==3)runs++;});
                 byte[] alpha=new byte[400*300*4];b.Bitmap.CopyPixels(alpha,1600,0);
-                Check(runs==1&&alpha[3]<30&&alpha[(150*400+200)*4+3]>225,"balanced mask distinct from fast cache");
+                Console.WriteLine($"{quality} mask alpha {alpha[3]} / {alpha[(150*400+200)*4+3]}");
+                Check(runs==1&&alpha[3]<30&&alpha[(150*400+200)*4+3]>225,$"{quality} mask distinct from fast cache");
                 fast.IsChecked=true;
+                var savedCutout=Processor.Save(path,[operation],new Output("PNG",90),folder,default,(i,msg)=>{if(i==3)throw new Exception("repeat inference");});
+                Check(new MagickImageInfo(savedCutout).Width==400,$"{quality} export after switching");
             }
             else
             Click("Commit");
