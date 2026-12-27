@@ -59,18 +59,33 @@ static class ReleaseCases
         var app=Path.Combine(root,"ITool.exe");
         var lnk=Path.Combine(desktop,"ITool.lnk");
         File.Copy(Environment.ProcessPath!,app);
-        DesktopShortcut.Ensure(desktop,app);
+        var local=Path.Combine(root,"用户配置");
+        DesktopShortcut.Ensure(desktop,app,local);
         check(File.Exists(lnk),"desktop shortcut created");
         var initial=File.ReadAllBytes(lnk);
         var stamp=File.GetLastWriteTimeUtc(lnk);
-        DesktopShortcut.Ensure(desktop,app);
+        DesktopShortcut.Ensure(desktop,app,local);
         check(File.GetLastWriteTimeUtc(lnk)==stamp&&Directory.GetFiles(desktop).Length==1,"desktop shortcut reused");
         var moved=Path.Combine(desktop,"ITool.exe");
         File.Move(app,moved);
-        DesktopShortcut.Ensure(desktop,moved);
+        DesktopShortcut.Ensure(desktop,moved,local);
         check(!initial.SequenceEqual(File.ReadAllBytes(lnk)),"desktop shortcut refreshed after move");
+        File.Delete(lnk);
+        DesktopShortcut.Ensure(desktop,moved,local);
+        check(!File.Exists(lnk),"desktop deletion respected on restart");
+        File.Move(moved,app);
+        DesktopShortcut.Ensure(desktop,app,local);
+        check(!File.Exists(lnk),"desktop deletion respected after move");
+        foreach(var name in new[]{"ITool","ImageTool"})
+        {
+            var profile=Path.Combine(root,"legacy-"+name);
+            Directory.CreateDirectory(Path.Combine(profile,name));
+            File.WriteAllText(Path.Combine(profile,name,"window.json"),"{}");
+            DesktopShortcut.Ensure(desktop,app,profile);
+            check(!File.Exists(lnk),"desktop deletion respected on upgrade from "+name);
+        }
         File.WriteAllText(lnk,"custom");
-        DesktopShortcut.Ensure(desktop,moved);
+        DesktopShortcut.Ensure(desktop,app,Path.Combine(root,"其他用户"));
         check(File.ReadAllText(lnk)=="custom","custom desktop entry preserved");
         string folder=Directory.CreateDirectory(Path.Combine(root,"验收 数据 🖼")).FullName;
         string files=Directory.CreateDirectory(Path.Combine(folder,"生成")).FullName;

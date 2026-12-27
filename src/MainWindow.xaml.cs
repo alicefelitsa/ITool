@@ -58,7 +58,8 @@ public partial class MainWindow : Window
     void FirstDisplay(object? sender,EventArgs e)
     {
         ContentRendered-=FirstDisplay;
-        DesktopShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.ProcessPath);
+        DesktopShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.ProcessPath,
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         if(!PortableUpdate.RolledBack)_=CheckReleaseAsync(true,ReleaseUpdate.LatestAsync);
     }
     public MainWindow(string settingsFile)
