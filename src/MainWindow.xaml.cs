@@ -63,7 +63,7 @@ public partial class MainWindow : Window
         if(!ModelStore.Current.MigrateLegacyModels())
             Status.ToolTip=Status.Text="部分模型迁移或清理未完成。请检查 Models 写入权限和磁盘空间后重启。";
         DesktopShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.ProcessPath,
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
         if(!PortableUpdate.RolledBack)_=CheckReleaseAsync(true,ReleaseUpdate.LatestAsync);
     }
     public MainWindow(string settingsFile)

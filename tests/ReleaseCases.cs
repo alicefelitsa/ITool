@@ -162,34 +162,38 @@ static class ReleaseCases
         var app=Path.Combine(root,"ITool.exe");
         var lnk=Path.Combine(desktop,"ITool.lnk");
         File.Copy(Environment.ProcessPath!,app);
-        var local=Path.Combine(root,"用户配置");
-        DesktopShortcut.Ensure(desktop,app,local);
+        var shared=Directory.CreateDirectory(Path.Combine(root,"公共桌面")).FullName;
+        void EnsureLink()=>DesktopShortcut.Ensure(desktop,app,shared);
+        EnsureLink();
         check(File.Exists(lnk),"desktop shortcut created");
         var initial=File.ReadAllBytes(lnk);
         var stamp=File.GetLastWriteTimeUtc(lnk);
-        DesktopShortcut.Ensure(desktop,app,local);
+        EnsureLink();
         check(File.GetLastWriteTimeUtc(lnk)==stamp&&Directory.GetFiles(desktop).Length==1,"desktop shortcut reused");
         var moved=Path.Combine(desktop,"ITool.exe");
         File.Move(app,moved);
-        DesktopShortcut.Ensure(desktop,moved,local);
+        DesktopShortcut.Ensure(desktop,moved,shared);
         check(!initial.SequenceEqual(File.ReadAllBytes(lnk)),"desktop shortcut refreshed after move");
         File.Delete(lnk);
-        DesktopShortcut.Ensure(desktop,moved,local);
-        check(!File.Exists(lnk),"desktop deletion respected on restart");
+        DesktopShortcut.Ensure(desktop,moved,shared);
+        check(File.Exists(lnk),"desktop shortcut recreated on restart");
+        File.Delete(lnk);
         File.Move(moved,app);
-        DesktopShortcut.Ensure(desktop,app,local);
-        check(!File.Exists(lnk),"desktop deletion respected after move");
-        foreach(var name in new[]{"ITool","ImageTool"})
-        {
-            var profile=Path.Combine(root,"legacy-"+name);
-            Directory.CreateDirectory(Path.Combine(profile,name));
-            File.WriteAllText(Path.Combine(profile,name,"window.json"),"{}");
-            DesktopShortcut.Ensure(desktop,app,profile);
-            check(!File.Exists(lnk),"desktop deletion respected on upgrade from "+name);
-        }
+        EnsureLink();
+        check(File.Exists(lnk),"desktop shortcut recreated after upgrade");
+        var renamed=Path.Combine(desktop,"图片工具.lnk");
+        File.Move(lnk,renamed);
+        EnsureLink();
+        check(!File.Exists(lnk)&&File.Exists(renamed),"renamed desktop shortcut reused");
+        File.Move(renamed,Path.Combine(shared,"公共工具.lnk"));
+        EnsureLink();
+        check(Directory.GetFiles(desktop).Length==0,"public desktop shortcut reused");
+        File.Delete(Path.Combine(shared,"公共工具.lnk"));
         File.WriteAllText(lnk,"custom");
-        DesktopShortcut.Ensure(desktop,app,Path.Combine(root,"其他用户"));
-        check(File.ReadAllText(lnk)=="custom","custom desktop entry preserved");
+        EnsureLink();
+        EnsureLink();
+        check(File.ReadAllText(lnk)=="custom"&&Directory.GetFiles(desktop,"*.lnk").Length==2,
+            "custom desktop entry preserved with one working alternative");
         string folder=Directory.CreateDirectory(Path.Combine(root,"验收 数据 🖼")).FullName;
         string files=Directory.CreateDirectory(Path.Combine(folder,"生成")).FullName;
         string sample=Path.Combine(folder,"源 图.png");
