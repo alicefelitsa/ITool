@@ -58,7 +58,42 @@ internal sealed record UpdateFile(string Name,long Offset,long Packed,long Size,
     }
 }
 
-internal sealed record UpdateManifest(int Schema,string Version,long ZipSize,string ZipHash,UpdateFile[] Files)
+internal sealed record ExePatch(string BaseHash,long Size,string Sha256)
+{
+    internal bool Applicable(string path,long packed)
+    {
+        if(Size is <=0 or >32*1024*1024||Size>=packed||BaseHash?.Length!=64||
+            Sha256?.Length!=64||!Sha256.All(Uri.IsHexDigit)||!File.Exists(path))return false;
+        using var original=File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(original)).Equals(BaseHash,StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal async Task Restore(HttpClient client,string url,string path,string work,UpdateFile target,CancellationToken token)
+    {
+        using var request=new HttpRequestMessage(HttpMethod.Get,url);
+        request.Headers.UserAgent.ParseAdd($"ITool/{ReleaseUpdate.Current}");
+        using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+        response.EnsureSuccessStatusCode();
+        await response.Content.LoadIntoBufferAsync(Size,token);
+        var bytes=await response.Content.ReadAsByteArrayAsync(token);
+        if(bytes.Length!=Size)throw new InvalidDataException();
+        using var patch=new MemoryStream(bytes);
+        PortableUpdate.Verify(patch,Sha256);
+        using var original=File.OpenRead(path);
+        PortableUpdate.Verify(original,BaseHash);
+        var temp=Path.Combine(work,"restored.tmp");
+        using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
+        {
+            BinaryDelta.Apply(original,patch,output,target.Size,token);
+            output.Position=0;
+            PortableUpdate.Verify(output,target.Sha256);
+        }
+        var folder=Directory.CreateDirectory(Path.Combine(work,"parts"));
+        File.Move(temp,Path.Combine(folder.FullName,"ITool.exe"));
+    }
+}
+
+internal sealed record UpdateManifest(int Schema,string Version,long ZipSize,string ZipHash,UpdateFile[] Files,ExePatch? Patch=null)
 {
     internal const int MaxBytes=128*1024;
     internal static UpdateManifest Read(Stream data,string digest,Version expected)

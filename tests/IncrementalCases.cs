@@ -11,11 +11,18 @@ static class IncrementalCases
     sealed class Server(byte[] zip,byte[] index) : HttpMessageHandler
     {
         internal int Full, Ranges;
+        internal int Patches;
+        internal byte[] Patch=[];
         internal string Mode="";
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
         {
             if(request.RequestUri!.AbsolutePath.EndsWith(".json"))
                 return Task.FromResult(new HttpResponseMessage {Content=new ByteArrayContent(index)});
+            if(request.RequestUri.AbsolutePath.EndsWith(".patch"))
+            {
+                Patches++;
+                return Task.FromResult(new HttpResponseMessage {Content=new ByteArrayContent(Mode==""?Patch:new byte[Patch.Length])});
+            }
             if(request.Headers.Range?.Ranges.Single() is not {} range)
             {
                 Full++;
@@ -101,5 +108,60 @@ static class IncrementalCases
         try {await plan.DownloadAsync(Work(),progress,new CancellationToken(true),client);}
         catch(OperationCanceledException){cancelled=true;}
         check(cancelled&&server.Full==full,"incremental cancel never triggers full download");
+        await CheckPatch(root,manifest,zip,release,Work,check);
+    }
+
+    static async Task CheckPatch(string root,UpdateManifest manifest,byte[] zip,ReleaseUpdate release,
+        Func<string> work,Action<bool,string> check)
+    {
+        var target=File.ReadAllBytes(typeof(ReleaseUpdate).Assembly.Location);
+        var original=(byte[])target.Clone();
+        original[24]^=17;
+        var path=Path.Combine(root,"ITool.exe");
+        File.WriteAllBytes(path,original);
+        foreach(var model in manifest.Files.Skip(1).Take(2))File.WriteAllBytes(Path.Combine(root,model.Name),new byte[256]);
+        byte[] patch=PatchBuilder.Create(original,target);
+        var data=new ExePatch(Hash(original),patch.Length,Hash(patch));
+        var index=JsonSerializer.SerializeToUtf8Bytes(manifest with {Patch=data});
+        using var server=new Server(zip,index){Patch=patch};
+        using var client=new HttpClient(server);
+        release=release with {IndexDigest=Hash(index)};
+        var plan=await release.PrepareAsync(client,root);
+        check(plan.Plan?.Size==patch.Length&&plan.Plan.Patch!=null,"binary patch preferred");
+        var progress=new Progress<Transfer>();
+        foreach(string mode in new[]{"","broken patch","corrupt"})
+        {
+            server.Mode=mode;
+            server.Patches=server.Full=server.Ranges=0;
+            var folder=work();
+            var result=await plan.DownloadAsync(folder,progress,default,client);
+            check(server.Patches==1&&server.Ranges==(mode==""?0:1)&&server.Full==(mode=="corrupt"?1:0),
+                "binary patch request order "+mode);
+            if(mode=="corrupt")check(result==release.Digest,"binary patch full fallback");
+            else
+            {
+                var stage=work();
+                UpdateManifest.Stage(folder,root,stage,release.Version,Hash(index));
+                check(File.ReadAllBytes(Path.Combine(stage,"ITool.exe")).SequenceEqual(target),
+                    "binary patch exact reconstruction "+mode);
+            }
+            check(File.ReadAllBytes(path).SequenceEqual(original),"binary patch base unchanged "+mode);
+        }
+        server.Mode="";
+        File.WriteAllBytes(path,[1,2,3]);
+        check((await release.PrepareAsync(client,root)).Plan is {Patch:null},"binary patch mismatched base skips patch");
+        server.Ranges=server.Full=0;
+        await plan.DownloadAsync(work(),progress,default,client);
+        check(server.Ranges==1&&server.Full==0,"binary patch replaced base rechecked");
+        File.WriteAllBytes(path,original);
+        bool cancelled=false;
+        server.Ranges=server.Full=0;
+        try {await plan.DownloadAsync(work(),progress,new CancellationToken(true),client);}
+        catch(OperationCanceledException){cancelled=true;}
+        check(cancelled&&server.Ranges==0&&server.Full==0,"binary patch cancellation stops fallback");
+        bool rejected=false;
+        try {BinaryDelta.Apply(new MemoryStream(original),new MemoryStream(patch),new MemoryStream(),1,default);}
+        catch(InvalidDataException){rejected=true;}
+        check(rejected,"binary patch refuses output overflow");
     }
 }

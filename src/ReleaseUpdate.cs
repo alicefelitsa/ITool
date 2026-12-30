@@ -5,11 +5,12 @@ using System.Windows;
 
 namespace ITool;
 
-internal record UpdatePlan(byte[] Index,UpdateFile[] Files)
+internal record UpdatePlan(byte[] Index,UpdateFile[] Files,string Original,ExePatch? Patch)
 {
-    internal long Size=>Files.Sum(f=>f.Packed);
+    internal long Size=>Files.Sum(f=>Patch!=null&&f.Name=="ITool.exe"?Patch.Size:f.Packed);
+    internal string Label=>Patch!=null?"二进制差分":"文件增量";
 }
-internal record Transfer(long Size,int Percent,bool Incremental);
+internal record Transfer(long Size,int Percent,string Label);
 
 public sealed record ReleaseUpdate(Version Version, string? Download, string? Digest=null,long Size=0)
 {
@@ -80,8 +81,12 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
             using var stream=new MemoryStream(bytes);
             var index=UpdateManifest.Read(stream,IndexDigest,Version);
             if(index.ZipSize!=Size||!string.Equals(index.ZipHash,Digest,StringComparison.OrdinalIgnoreCase))return this;
-            var plan=new UpdatePlan(bytes,index.Changed(root));
-            if(plan.Size<Size&&plan.Files.Any(f=>f.Name=="ITool.exe"))return this with {Plan=plan};
+            var changed=index.Changed(root);
+            if(changed.FirstOrDefault(f=>f.Name=="ITool.exe") is not {} exe)return this;
+            string original=Path.Combine(root,"ITool.exe");
+            var patch=index.Patch?.Applicable(original,exe.Packed)==true?index.Patch:null;
+            var plan=new UpdatePlan(bytes,changed,original,patch);
+            if(plan.Size<Size)return this with {Plan=plan};
         }
         catch(Exception ex) when(CanFallback(ex)) { System.Diagnostics.Debug.WriteLine(ex); }
         return this;
@@ -101,13 +106,38 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
                 limit.CancelAfter(TimeSpan.FromMinutes(15));
                 await File.WriteAllBytesAsync(Path.Combine(work,"index.json"),Plan.Index,limit.Token);
                 long done=0;
+                var active=Plan;
                 int previous=-1;
+                void Report(long bytes)
+                {
+                    int percent=(int)(bytes*100/active.Size);
+                    if(previous==percent)return;
+                    previous=percent;
+                    progress.Report(new(active.Size,percent,active.Label));
+                }
+                Report(0);
                 foreach(var file in Plan.Files)
                 {
-                    await file.Fetch(client,this,work,n=>{
-                        int percent=(int)((done+n)*100/Plan.Size);
-                        if(percent!=previous)progress.Report(new(Plan.Size,previous=percent,true));
-                    },limit.Token);
+                    if(file.Name=="ITool.exe"&&active.Patch is {} patch)
+                    {
+                        try
+                        {
+                            using var attempt=CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+                            attempt.CancelAfter(TimeSpan.FromMinutes(2));
+                            await patch.Restore(client,Download[..^4]+".patch",active.Original,work,file,attempt.Token);
+                            done+=patch.Size;
+                            Report(done);
+                            continue;
+                        }
+                        catch(Exception ex) when(!limit.IsCancellationRequested&&CanFallback(ex))
+                        {
+                            System.Diagnostics.Debug.WriteLine(ex);
+                            active=active with {Patch=null};
+                            previous=-1;
+                            Report(done);
+                        }
+                    }
+                    await file.Fetch(client,this,work,n=>Report(done+n),limit.Token);
                     done+=file.Packed;
                 }
                 return "delta:"+IndexDigest;
@@ -119,7 +149,7 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
             }
         }
         token.ThrowIfCancellationRequested();
-        progress.Report(new(Size,0,false));
+        progress.Report(new(Size,0,"完整包"));
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
         using var request=new HttpRequestMessage(HttpMethod.Get,Download);
@@ -136,7 +166,7 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
             if(output.Position+count>Size)throw new InvalidDataException();
             await output.WriteAsync(buffer.AsMemory(0,count),timeout.Token);
             int percent=(int)(output.Position*100/Size);
-            if(percent!=last)progress.Report(new(Size,last=percent,false));
+            if(percent!=last)progress.Report(new(Size,last=percent,"完整包"));
         }
         if(output.Position!=Size)throw new InvalidDataException();
         output.Position=0;
@@ -240,11 +270,13 @@ public partial class MainWindow
         }
     }
 
+    static string TransferSize(long bytes)=>bytes<1048576?$"{bytes/1024d:F1} KB":$"{bytes/1048576d:F1} MB";
+
     void ShowPendingOffer()
     {
         if(!IsVisible||busy||pendingOffer is not {} latest)return;
         pendingOffer=null;
-        var size=latest.Plan is {} plan?$"增量下载 {plan.Size/1048576d:F1} MB（失败时下载完整包 {latest.Size/1048576d:F1} MB）":$"完整下载 {latest.Size/1048576d:F1} MB";
+        var size=latest.Plan is {} plan?$"{plan.Label}下载约 {TransferSize(plan.Size)}（失败时最多回退至 {TransferSize(latest.Size)} 完整包）":$"完整下载 {TransferSize(latest.Size)}";
         UpdateDialog($"发现新版本 {latest.Version}",$"当前版本 {ReleaseUpdate.Current}，{size}。\n更新完成后将自动替换程序并重启。"+
                 (Queue.Items.Count>0?"\n重启会清空图片队列，未导出的编辑会丢失。请先导出需要保留的图片。":""),latest);
     }
@@ -264,7 +296,7 @@ public partial class MainWindow
         var progress=new Progress<Transfer>(value=>{
             if(download!=cts||installing)return;
             UpdateProgress.Value=value.Percent;
-            UpdateMessage.Text=$"{(value.Incremental?"增量包":"完整包")} {value.Size/1048576d:F1} MB   ·   {value.Percent}%";
+            UpdateMessage.Text=$"{value.Label} {TransferSize(value.Size)}   ·   {value.Percent}%";
         });
         string? work=null;
         bool started=false;

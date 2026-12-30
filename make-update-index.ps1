@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Archive,[Parameter(Mandatory)][string]$Version)
+param([Parameter(Mandatory)][string]$Archive,[Parameter(Mandatory)][string]$Version,[string]$PreviousArchive)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Archive).Path
 $zip=[IO.Compression.ZipFile]::OpenRead($path)
@@ -30,6 +30,32 @@ try {
         [ordered]@{Name=$name.Substring(6);Offset=$offset;Packed=$packed;Size=$size;Method=$method;Sha256=$sha}
     }
     $manifest=[ordered]@{Schema=1;Version=$Version;ZipSize=$reader.BaseStream.Length;ZipHash=(Get-FileHash -LiteralPath $path).Hash;Files=@($files)}
+    if($PreviousArchive){
+        if(!('ITool.PatchBuilder' -as [type])){
+            Add-Type -Path "$PSScriptRoot/src/BinaryDelta.cs","$PSScriptRoot/tools/PatchBuilder.cs"
+        }
+        function Read-IToolExecutable([IO.Compression.ZipArchive]$Package){
+            $entry=$Package.GetEntry('ITool/ITool.exe')
+            if(!$entry -or $entry.Length -gt 200MB){throw 'Invalid base executable'}
+            $bytes=[byte[]]::new($entry.Length)
+            $stream=$entry.Open()
+            try{$stream.ReadExactly($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+            return ,$bytes
+        }
+        $previous=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $PreviousArchive).Path)
+        try{$old=Read-IToolExecutable $previous}finally{$previous.Dispose()}
+        $patch=[ITool.PatchBuilder]::Create($old,(Read-IToolExecutable $zip))
+        if($patch.Length -lt ($files|Where-Object Name -eq 'ITool.exe').Packed -and $patch.Length -le 32MB){
+            $manifest.Patch=[ordered]@{
+                BaseHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($old))
+                Size=$patch.Length
+                Sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($patch))
+            }
+            $patchPath=[IO.Path]::ChangeExtension($path,'patch')
+            [IO.File]::WriteAllBytes($patchPath,$patch)
+            Get-Item -LiteralPath $patchPath|Select-Object FullName,Length
+        }
+    }
     $dest=[IO.Path]::ChangeExtension($path,'json')
     $manifest|ConvertTo-Json -Depth 4 -Compress|Set-Content -LiteralPath $dest -Encoding utf8NoBOM
     Get-Item -LiteralPath $dest|Select-Object FullName,Length

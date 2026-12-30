@@ -9,6 +9,9 @@
     <SelfContained>true</SelfContained>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../src/ITool.csproj"/></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/ITool.csproj"/>
+    <Compile Include="../tools/PatchBuilder.cs" Link="PatchBuilder.cs"/>
+  </ItemGroup>
 </Project>
 
