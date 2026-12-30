@@ -5,8 +5,16 @@ using System.Windows;
 
 namespace ITool;
 
+internal record UpdatePlan(byte[] Index,UpdateFile[] Files)
+{
+    internal long Size=>Files.Sum(f=>f.Packed);
+}
+internal record Transfer(long Size,int Percent,bool Incremental);
+
 public sealed record ReleaseUpdate(Version Version, string? Download, string? Digest=null,long Size=0)
 {
+    internal string? IndexDigest { get; init; }
+    internal UpdatePlan? Plan { get; init; }
     const string Repo = "alicefelitsa/ITool";
     static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(12) };
     public static readonly Version Current = new(typeof(MainWindow).Assembly.GetName().Version!.ToString(3));
@@ -22,13 +30,22 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
             throw new JsonException();
 
         var file = $"ITool-{version}-win-x64.zip";
-        foreach(var asset in root.GetProperty("assets").EnumerateArray())
+        var assets=root.GetProperty("assets").EnumerateArray();
+        string? indexDigest=null;
+        foreach(var item in assets)
+        {
+            if(item.GetProperty("name").GetString()==Path.ChangeExtension(file,"json")&&
+               item.GetProperty("state").GetString()=="uploaded"&&item.TryGetProperty("digest",out var hash)&&
+               hash.ValueKind==JsonValueKind.String&&hash.GetString() is {Length:71} value&&
+               value.StartsWith("sha256:")&&value[7..].All(Uri.IsHexDigit))indexDigest=value[7..];
+        }
+        foreach(var asset in assets)
         {
             if(asset.GetProperty("name").GetString()!=file || asset.GetProperty("state").GetString()!="uploaded")continue;
             var digest=asset.TryGetProperty("digest",out var d)?d.GetString():null;
             long size=asset.TryGetProperty("size",out var s)?s.GetInt64():0;
             return new(version,$"https://github.com/{Repo}/releases/download/{tag}/{file}",
-                digest?.StartsWith("sha256:")==true?digest[7..]:null,size);
+                digest?.StartsWith("sha256:")==true?digest[7..]:null,size){IndexDigest=indexDigest};
         }
         return new(version,null);
     }
@@ -40,18 +57,74 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
         request.Headers.UserAgent.ParseAdd($"ITool/{Current}");
         using var response = await Client.SendAsync(request);
         response.EnsureSuccessStatusCode();
-        return Parse(await response.Content.ReadAsStringAsync());
+        var release=Parse(await response.Content.ReadAsStringAsync());
+        if(release.Version<=Current||release.IndexDigest==null)return release;
+        return await Task.Run(()=>release.PrepareAsync(Client,AppContext.BaseDirectory));
     }
 
-    public async Task DownloadAsync(string work,IProgress<int> progress,CancellationToken token)
+    static bool CanFallback(Exception ex)=>ex is HttpRequestException or IOException or InvalidDataException
+        or UnauthorizedAccessException or OperationCanceledException or JsonException;
+
+    internal async Task<ReleaseUpdate> PrepareAsync(HttpClient client,string root)
     {
+        if(IndexDigest==null||Download==null)return this;
+        try
+        {
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            using var request=new HttpRequestMessage(HttpMethod.Get,Download[..^4]+".json");
+            request.Headers.UserAgent.ParseAdd($"ITool/{Current}");
+            using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
+            response.EnsureSuccessStatusCode();
+            await response.Content.LoadIntoBufferAsync(UpdateManifest.MaxBytes,timeout.Token);
+            var bytes=await response.Content.ReadAsByteArrayAsync(timeout.Token);
+            using var stream=new MemoryStream(bytes);
+            var index=UpdateManifest.Read(stream,IndexDigest,Version);
+            if(index.ZipSize!=Size||!string.Equals(index.ZipHash,Digest,StringComparison.OrdinalIgnoreCase))return this;
+            var plan=new UpdatePlan(bytes,index.Changed(root));
+            if(plan.Size<Size&&plan.Files.Any(f=>f.Name=="ITool.exe"))return this with {Plan=plan};
+        }
+        catch(Exception ex) when(CanFallback(ex)) { System.Diagnostics.Debug.WriteLine(ex); }
+        return this;
+    }
+
+    internal async Task<string> DownloadAsync(string work,IProgress<Transfer> progress,CancellationToken token,HttpClient? client=null)
+    {
+        client??=Client;
         if(Download==null || Digest?.Length!=64 || Size is <=0 or >400_000_000)
             throw new InvalidDataException("缺少有效的安装包校验信息。");
+        File.WriteAllText(Path.Combine(work,"version"),Version.ToString());
+        if(Plan!=null)
+        {
+            try
+            {
+                using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
+                limit.CancelAfter(TimeSpan.FromMinutes(15));
+                await File.WriteAllBytesAsync(Path.Combine(work,"index.json"),Plan.Index,limit.Token);
+                long done=0;
+                int previous=-1;
+                foreach(var file in Plan.Files)
+                {
+                    await file.Fetch(client,this,work,n=>{
+                        int percent=(int)((done+n)*100/Plan.Size);
+                        if(percent!=previous)progress.Report(new(Plan.Size,previous=percent,true));
+                    },limit.Token);
+                    done+=file.Packed;
+                }
+                return "delta:"+IndexDigest;
+            }
+            catch(Exception ex) when(!token.IsCancellationRequested&&CanFallback(ex))
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                PortableUpdate.Cleanup(Path.Combine(work,"parts"));
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        progress.Report(new(Size,0,false));
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(15));
         using var request=new HttpRequestMessage(HttpMethod.Get,Download);
         request.Headers.UserAgent.ParseAdd($"ITool/{Current}");
-        using var response=await Client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
+        using var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
         response.EnsureSuccessStatusCode();
         await using var input=await response.Content.ReadAsStreamAsync(timeout.Token);
         await using var output=new FileStream(Path.Combine(work,"package.zip"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,81920,true);
@@ -63,12 +136,12 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
             if(output.Position+count>Size)throw new InvalidDataException();
             await output.WriteAsync(buffer.AsMemory(0,count),timeout.Token);
             int percent=(int)(output.Position*100/Size);
-            if(percent!=last)progress.Report(last=percent);
+            if(percent!=last)progress.Report(new(Size,last=percent,false));
         }
         if(output.Position!=Size)throw new InvalidDataException();
         output.Position=0;
         PortableUpdate.Verify(output,Digest);
-        File.WriteAllText(Path.Combine(work,"version"),Version.ToString());
+        return Digest;
     }
 }
 
@@ -171,7 +244,8 @@ public partial class MainWindow
     {
         if(!IsVisible||busy||pendingOffer is not {} latest)return;
         pendingOffer=null;
-        UpdateDialog($"发现新版本 {latest.Version}",$"当前版本 {ReleaseUpdate.Current}，下载大小 {latest.Size/1048576d:F1} MB。\n更新完成后将自动替换程序并重启。"+
+        var size=latest.Plan is {} plan?$"增量下载 {plan.Size/1048576d:F1} MB（失败时下载完整包 {latest.Size/1048576d:F1} MB）":$"完整下载 {latest.Size/1048576d:F1} MB";
+        UpdateDialog($"发现新版本 {latest.Version}",$"当前版本 {ReleaseUpdate.Current}，{size}。\n更新完成后将自动替换程序并重启。"+
                 (Queue.Items.Count>0?"\n重启会清空图片队列，未导出的编辑会丢失。请先导出需要保留的图片。":""),latest);
     }
 
@@ -187,25 +261,40 @@ public partial class MainWindow
         UpdateProgress.Visibility=Visibility.Visible;
         UpdateProgress.Value=0;
         UpdateMessage.Text="正在连接 GitHub…";
-        var progress=new Progress<int>(value=>{
+        var progress=new Progress<Transfer>(value=>{
             if(download!=cts||installing)return;
-            UpdateProgress.Value=value;
-            UpdateMessage.Text=$"{release.Size/1048576d:F1} MB   ·   {value}%";
+            UpdateProgress.Value=value.Percent;
+            UpdateMessage.Text=$"{(value.Incremental?"增量包":"完整包")} {value.Size/1048576d:F1} MB   ·   {value.Percent}%";
         });
         string? work=null;
         bool started=false;
         try
         {
-            work=PortableUpdate.CreateWorkspace();
-            await Task.Run(()=>release.DownloadAsync(work,progress,cts.Token));
-            cts.Token.ThrowIfCancellationRequested();
-            installing=true;
-            ConfirmUpdate.IsEnabled=false;
-            UpdateHeading.Text="正在准备更新";
-            UpdateMessage.Text="正在校验并解压，完成后将自动重启。";
-            UpdateProgress.IsIndeterminate=true;
-            await Task.Run(()=>PortableUpdate.StartAsync(work,release.Digest!,cts.Token));
-            started=true;
+            while(!started)
+            {
+                work=PortableUpdate.CreateWorkspace();
+                var digest=await Task.Run(()=>release.DownloadAsync(work,progress,cts.Token));
+                cts.Token.ThrowIfCancellationRequested();
+                installing=true;
+                ConfirmUpdate.IsEnabled=false;
+                UpdateHeading.Text="正在准备更新";
+                UpdateMessage.Text="正在校验文件，完成后将自动重启。";
+                UpdateProgress.IsIndeterminate=true;
+                try
+                {
+                    await Task.Run(()=>PortableUpdate.StartAsync(work,digest,cts.Token));
+                    started=true;
+                }
+                catch(InvalidDataException) when(digest.StartsWith("delta:",StringComparison.Ordinal))
+                {
+                    PortableUpdate.Cleanup(work);
+                    release=release with {Plan=null};
+                    installing=false;
+                    ConfirmUpdate.IsEnabled=true;
+                    UpdateProgress.IsIndeterminate=false;
+                    UpdateHeading.Text="增量校验失败，正在下载完整包";
+                }
+            }
         }
         catch(OperationCanceledException) when(cts.IsCancellationRequested) {}
         catch(Exception ex)

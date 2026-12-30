@@ -25,6 +25,7 @@ if($weights.Count -ne 2 -or (Get-FileHash "$dir/Models/u2netp.onnx").Hash -ne '3
 if((Get-FileHash "$dir/Models/lama_512_int8.onnx").Hash -ne 'CAB19978ADC306622FE37EF60D4A52103B99C98141D499C2A2366A7ED1255DBE'){throw 'Check bundled LaMa INT8 model'}
 $archive="$dist/ITool-$version-win-x64.zip"
 Compress-Archive -Path $dir -DestinationPath $archive -Force
+& "$PSScriptRoot/make-update-index.ps1" -Archive $archive -Version $version
 Expand-Archive -LiteralPath $archive -DestinationPath "$dist/ITool-$version" -Force
 Get-Item $archive | Select-Object FullName,Length
 & "$PSScriptRoot/retain-releases.ps1"

@@ -190,6 +190,7 @@ static class ReleaseCases
             regions.Count(r=>i%width>=r.Left&&i%width<=r.Right&&i/width>=r.Top&&i/width<=r.Bottom)==1),
             "bounded partitions cover every marked pixel exactly once");
         TestSingleInstance(root,check);
+        Task.Run(()=>IncrementalCases.Run(root,check)).GetAwaiter().GetResult();
         TestUpdate(root,check);
         var desktop=Directory.CreateDirectory(Path.Combine(root,"测试桌面")).FullName;
         var app=Path.Combine(root,"ITool.exe");

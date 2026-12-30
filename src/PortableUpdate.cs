@@ -10,7 +10,7 @@ internal static class PortableUpdate
     const string Prefix = ".itool-update-";
     const string CleanupKey = "ITOOL_FINISHED_UPDATE";
     static readonly string Root = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-    static readonly string[] Required = ["ITool.exe","Models/u2netp.onnx","Models/lama_512_int8.onnx",
+    internal static readonly string[] Required = ["ITool.exe","Models/u2netp.onnx","Models/lama_512_int8.onnx",
         "Magick.Native-Q8-x64.dll","onnxruntime.dll","PresentationNative_cor3.dll","wpfgfx_cor3.dll"];
 
     internal static string CreateWorkspace()
@@ -41,6 +41,14 @@ internal static class PortableUpdate
         stream.Position=0;
     }
 
+    internal static bool ValidPath(string relative)
+    {
+        var parts=relative.Split('/');
+        return !parts.Any(p=>p.Length==0||p.EndsWith('.')||p.EndsWith(' ')||p.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+            && (parts.Length==1 && (relative is "ITool.exe" or "使用说明.txt" || Path.GetExtension(relative) is ".dll" or ".lib")
+                || parts.Length==2 && parts[0] is "Models" or "Notices" && Path.GetExtension(relative) is ".txt" or ".onnx");
+    }
+
     internal static void Extract(Stream stream,string folder,Version expected,CancellationToken token)
     {
         using var zip=new ZipArchive(stream,ZipArchiveMode.Read,true);
@@ -53,10 +61,7 @@ internal static class PortableUpdate
             if(!name.StartsWith("ITool/",StringComparison.Ordinal))throw new InvalidDataException();
             var relative=name[6..];
             if(entry.Name.Length==0)continue;
-            var parts=relative.Split('/');
-            if(parts.Any(p=>p.Length==0||p.EndsWith('.')||p.EndsWith(' ')||p.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
-                || !(parts.Length==1 && (relative is "ITool.exe" or "使用说明.txt" || Path.GetExtension(relative) is ".dll" or ".lib")
-                    || parts.Length==2 && parts[0] is "Models" or "Notices" && Path.GetExtension(relative) is ".txt" or ".onnx")
+            if(!ValidPath(relative)
                 || !names.Add(relative) || entry.Length>600_000_000-total)
                 throw new InvalidDataException();
             total+=entry.Length;
@@ -88,7 +93,11 @@ internal static class PortableUpdate
         for(int i=0;i<300;i++)
         {
             if(ready.WaitOne(0)){accepted.Set();return;}
-            if(helper.HasExited)break;
+            if(helper.HasExited)
+            {
+                if(helper.ExitCode==4)throw new InvalidDataException("增量文件已变化。");
+                break;
+            }
             await Task.Delay(100);
         }
         throw new IOException("无法启动更新程序。");
@@ -153,11 +162,19 @@ internal static class PortableUpdate
             if(!string.Equals(parent.MainModule?.FileName,exe,StringComparison.OrdinalIgnoreCase))return 1;
             using var ready=EventWaitHandle.OpenExisting(work.Name);
             using var accepted=EventWaitHandle.OpenExisting(work.Name+"-accepted");
-            using var zip=File.OpenRead(Path.Combine(work.FullName,"package.zip"));
-            Verify(zip,digest);
             var expected=Version.Parse(File.ReadAllText(Path.Combine(work.FullName,"version")));
             if(expected<=ReleaseUpdate.Current)return 1;
-            Extract(zip,folder,expected,default);
+            if(digest.StartsWith("delta:",StringComparison.Ordinal))
+            {
+                try { UpdateManifest.Stage(work.FullName,target,folder,expected,digest[6..]); }
+                catch { return 4; } // Parent is still running and may retry the complete ZIP.
+            }
+            else
+            {
+                using var zip=File.OpenRead(Path.Combine(work.FullName,"package.zip"));
+                Verify(zip,digest);
+                Extract(zip,folder,expected,default);
+            }
             ready.Set();
             if(!accepted.WaitOne(10000)||!parent.WaitForExit(30000))return 1;
         }
