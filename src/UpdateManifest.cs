@@ -58,15 +58,14 @@ internal sealed record UpdateFile(string Name,long Offset,long Packed,long Size,
     }
 }
 
-internal sealed record ExePatch(string BaseHash,long Size,string Sha256)
+internal sealed record ExePatch(string BaseHash,long Size,string Sha256,string? From=null)
 {
-    internal bool Applicable(string path,long packed)
-    {
-        if(Size is <=0 or >32*1024*1024||Size>=packed||BaseHash?.Length!=64||
-            Sha256?.Length!=64||!Sha256.All(Uri.IsHexDigit)||!File.Exists(path))return false;
-        using var original=File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(original)).Equals(BaseHash,StringComparison.OrdinalIgnoreCase);
-    }
+    // Derived locally; the index cannot supply arbitrary download paths.
+    internal string Suffix { get; init; }=".patch";
+
+    internal bool Applicable(string hash,long packed)=>
+        Size is >0 and <=32*1024*1024&&Size<packed&&Sha256?.Length==64&&Sha256.All(Uri.IsHexDigit)&&
+        hash.Equals(BaseHash,StringComparison.OrdinalIgnoreCase);
 
     internal async Task Restore(HttpClient client,string url,string path,string work,UpdateFile target,CancellationToken token)
     {
@@ -93,8 +92,24 @@ internal sealed record ExePatch(string BaseHash,long Size,string Sha256)
     }
 }
 
-internal sealed record UpdateManifest(int Schema,string Version,long ZipSize,string ZipHash,UpdateFile[] Files,ExePatch? Patch=null)
+internal sealed record UpdateManifest(int Schema,string Version,long ZipSize,string ZipHash,UpdateFile[] Files,
+    ExePatch? Patch=null,ExePatch[]? Patches=null)
 {
+    internal ExePatch? SelectPatch(string path,long packed)
+    {
+        if((Patch==null&&Patches is not {Length:>0})||!File.Exists(path))return null;
+        using var original=File.OpenRead(path);
+        var hash=Convert.ToHexString(SHA256.HashData(original));
+        if(Patch?.Applicable(hash,packed)==true)return Patch;
+        foreach(var candidate in (Patches??[]).Take(Patch==null?10:9))
+        {
+            if(candidate?.Applicable(hash,packed)==true&&System.Version.TryParse(candidate.From,out var from)
+                &&from.Build>=0&&from.Revision<0&&from.ToString()==candidate.From)
+                return candidate with {Suffix=$".from-{from}.patch"};
+        }
+        return null;
+    }
+
     internal const int MaxBytes=128*1024;
     internal static UpdateManifest Read(Stream data,string digest,Version expected)
     {

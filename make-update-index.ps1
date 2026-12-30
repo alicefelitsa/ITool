@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Archive,[Parameter(Mandatory)][string]$Version,[string]$PreviousArchive)
+param([Parameter(Mandatory)][string]$Archive,[Parameter(Mandatory)][string]$Version,[string[]]$PreviousArchive)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Archive).Path
 $zip=[IO.Compression.ZipFile]::OpenRead($path)
@@ -42,16 +42,37 @@ try {
             try{$stream.ReadExactly($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
             return ,$bytes
         }
-        $previous=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $PreviousArchive).Path)
-        try{$old=Read-IToolExecutable $previous}finally{$previous.Dispose()}
-        $patch=[ITool.PatchBuilder]::Create($old,(Read-IToolExecutable $zip))
-        if($patch.Length -lt ($files|Where-Object Name -eq 'ITool.exe').Packed -and $patch.Length -le 32MB){
-            $manifest.Patch=[ordered]@{
+        $target=Read-IToolExecutable $zip
+        $bases=foreach($base in $PreviousArchive){
+            if([IO.Path]::GetFileName($base) -match '^ITool-(\d+\.\d+\.\d+)-win-x64\.zip$'){
+                $from=[version]$Matches[1]
+                if($from -lt [version]$Version){[pscustomobject]@{From=$from;Path=$base}}
+            }elseif($PreviousArchive.Count -eq 1){
+                [pscustomobject]@{From=$null;Path=$base}
+            }else{throw "Invalid package name: $base"}
+        }
+        $bases=@($bases|Sort-Object From -Descending -Unique|Select-Object -First 10)
+        # 1.11.0 only understands the single Patch field and unqualified filename.
+        $legacy=if($bases.From -contains [version]'1.11.0'){'1.11.0'}else{[string]$bases[0].From}
+        $manifest.Patches=@()
+        foreach($base in $bases){
+            $previous=[IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $base.Path).Path)
+            try{$old=Read-IToolExecutable $previous}finally{$previous.Dispose()}
+            $patch=[ITool.PatchBuilder]::Create($old,$target)
+            if($patch.Length -ge ($files|Where-Object Name -eq 'ITool.exe').Packed -or $patch.Length -gt 32MB){continue}
+            $info=[ordered]@{
+                From=[string]$base.From
                 BaseHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($old))
                 Size=$patch.Length
                 Sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($patch))
             }
-            $patchPath=[IO.Path]::ChangeExtension($path,'patch')
+            if($info.From -eq $legacy){
+                $manifest.Patch=$info
+                $patchPath=[IO.Path]::ChangeExtension($path,'patch')
+            }else{
+                $manifest.Patches+=$info
+                $patchPath=[IO.Path]::ChangeExtension($path,"from-$($info.From).patch")
+            }
             [IO.File]::WriteAllBytes($patchPath,$patch)
             Get-Item -LiteralPath $patchPath|Select-Object FullName,Length
         }

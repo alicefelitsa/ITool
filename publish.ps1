@@ -1,4 +1,4 @@
-param([string]$PreviousArchive)
+param([string[]]$PreviousArchive)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $dotnet=if(Test-Path .sdk/dotnet.exe){Resolve-Path .sdk/dotnet.exe}else{'dotnet'}
@@ -25,13 +25,19 @@ $weights=@(Get-ChildItem $dir -Recurse -Filter *.onnx)
 if($weights.Count -ne 2 -or (Get-FileHash "$dir/Models/u2netp.onnx").Hash -ne '309C8469258DDA742793DCE0EBEA8E6DD393174F89934733ECC8B14C76F4DDD8'){throw 'Check bundled fast model'}
 if((Get-FileHash "$dir/Models/lama_512_int8.onnx").Hash -ne 'CAB19978ADC306622FE37EF60D4A52103B99C98141D499C2A2366A7ED1255DBE'){throw 'Check bundled LaMa INT8 model'}
 $archive="$dist/ITool-$version-win-x64.zip"
-if(!$PreviousArchive){
-    $PreviousArchive=Get-ChildItem -LiteralPath $dist.FullName -Filter 'ITool-*-win-x64.zip' -File |
-        Where-Object {$_.Name -match '^ITool-\d+\.\d+\.\d+-win-x64\.zip$' -and [version]$_.Name.Split('-')[1] -lt [version]$version} |
-        Sort-Object {[version]$_.Name.Split('-')[1]} -Descending | Select-Object -First 1 -ExpandProperty FullName
-}
 Compress-Archive -Path $dir -DestinationPath $archive -Force
-& "$PSScriptRoot/make-update-index.ps1" -Archive $archive -Version $version -PreviousArchive $PreviousArchive
+$scratch=[IO.Directory]::CreateTempSubdirectory('ITool-bases-')
+try{
+    if(!$PreviousArchive){
+        $PreviousArchive=@(& "$PSScriptRoot/tools/Get-PatchBases.ps1" -Version $version -Scratch $scratch.FullName)
+    }
+    & "$PSScriptRoot/make-update-index.ps1" -Archive $archive -Version $version -PreviousArchive $PreviousArchive
+}finally{
+    if($scratch.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
+       $scratch.Name.StartsWith('ITool-bases-') -and !($scratch.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+        $scratch.Delete($true)
+    }
+}
 Expand-Archive -LiteralPath $archive -DestinationPath "$dist/ITool-$version" -Force
 Get-Item $archive | Select-Object FullName,Length
 & "$PSScriptRoot/retain-releases.ps1"

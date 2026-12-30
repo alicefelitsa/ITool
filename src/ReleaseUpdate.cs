@@ -84,7 +84,7 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
             var changed=index.Changed(root);
             if(changed.FirstOrDefault(f=>f.Name=="ITool.exe") is not {} exe)return this;
             string original=Path.Combine(root,"ITool.exe");
-            var patch=index.Patch?.Applicable(original,exe.Packed)==true?index.Patch:null;
+            var patch=index.SelectPatch(original,exe.Packed);
             var plan=new UpdatePlan(bytes,changed,original,patch);
             if(plan.Size<Size)return this with {Plan=plan};
         }
@@ -124,7 +124,7 @@ public sealed record ReleaseUpdate(Version Version, string? Download, string? Di
                         {
                             using var attempt=CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
                             attempt.CancelAfter(TimeSpan.FromMinutes(2));
-                            await patch.Restore(client,Download[..^4]+".patch",active.Original,work,file,attempt.Token);
+                            await patch.Restore(client,Download[..^4]+patch.Suffix,active.Original,work,file,attempt.Token);
                             done+=patch.Size;
                             Report(done);
                             continue;
