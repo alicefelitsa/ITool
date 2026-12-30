@@ -308,6 +308,15 @@ public partial class MainWindow : Window
     {
         if(!busy&&e.Data.GetData(DataFormats.FileDrop) is string[] files)Add(files);
     }
+    readonly List<string> pendingImports=new();
+    internal void Reopen(string[] paths)
+    {
+        if(WindowState==WindowState.Minimized)SystemCommands.RestoreWindow(this);
+        Activate();
+        if(paths.Length==0)return;
+        if(busy)pendingImports.AddRange(paths);
+        else Add(paths);
+    }
     void Add(IEnumerable<string> paths)
     {
         var known=Entries.Select(x=>x.FullName).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -374,6 +383,12 @@ public partial class MainWindow : Window
         Workspace.IsEnabled=!value;
         UpdateEstimate();
         Cursor=value?Cursors.Wait:null;
+        if(!value&&pendingImports.Count>0)
+        {
+            var paths=pendingImports.ToArray();
+            pendingImports.Clear();
+            Dispatcher.InvokeAsync(()=>Reopen(paths));
+        }
         if(!value&&pendingOffer!=null)Dispatcher.InvokeAsync(ShowPendingOffer);
     }
 

@@ -110,6 +110,38 @@ static class ReleaseCases
         check(cancelled,"cancel matte refinement");
     }
 
+    static void TestSingleInstance(string root,Action<bool,string> check)
+    {
+        string name="ITool-test-"+Guid.NewGuid().ToString("N");
+        string file=Path.Combine(root,"中文 图片.png");
+        File.WriteAllBytes(file,[]);
+        using(var first=new SingleInstance(name))
+        {
+            check(first.IsPrimary,"first launch owns window");
+            var received=new List<string[]>();
+            var listener=first.ListenAsync(received.Add);
+            var sender=Task.Run(()=>
+            {
+                using var second=new SingleInstance(name);
+                if(second.IsPrimary)return false;
+                second.Forward([]);
+                second.Forward([file]);
+                return true;
+            });
+            var watch=Stopwatch.StartNew();
+            while((!sender.IsCompleted||received.Count<2)&&watch.ElapsedMilliseconds<8000&&!listener.IsCompleted)
+            {
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(()=>{},
+                    System.Windows.Threading.DispatcherPriority.Background);
+                Thread.Sleep(10);
+            }
+            check(sender.IsCompletedSuccessfully&&sender.Result,"second launch reuses first window");
+            check(received.Count==2&&received[0].Length==0&&received[1].SequenceEqual([file]),"forward activation and file");
+        }
+        using var next=new SingleInstance(name);
+        check(next.IsPrimary,"normal exit permits restart");
+    }
+
     public static void Run(string root,Action<bool,string> check)
     {
         TestMatte(check);
@@ -157,6 +189,7 @@ static class ReleaseCases
         check(regions.Count<=8&&Enumerable.Range(0,marks.Length).Where(i=>marks[i]!=0).All(i=>
             regions.Count(r=>i%width>=r.Left&&i%width<=r.Right&&i/width>=r.Top&&i/width<=r.Bottom)==1),
             "bounded partitions cover every marked pixel exactly once");
+        TestSingleInstance(root,check);
         TestUpdate(root,check);
         var desktop=Directory.CreateDirectory(Path.Combine(root,"测试桌面")).FullName;
         var app=Path.Combine(root,"ITool.exe");
