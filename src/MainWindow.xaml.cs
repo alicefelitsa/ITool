@@ -196,7 +196,7 @@ public partial class MainWindow : Window
         }
         PreserveJpeg.Visibility=Show(hasJpeg);
         bool manual=Current==null?output.Format is "JPG" or "WEBP" or Output.Original:files.Any(NeedsManualQuality);
-        QualityPanel.Visibility=Show(Tools.SelectedIndex==2||Tools.SelectedIndex==0&&Current!=null&&(hasJpeg||manual));
+        QualityPanel.Visibility=Show(Tools.SelectedIndex==2||Current!=null&&(hasJpeg||manual));
         ManualQuality.IsEnabled=manual;
         ManualQuality.Visibility=Show(manual);
         QualityHint.Text=output.Format switch

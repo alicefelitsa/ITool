@@ -198,21 +198,6 @@
       <StackPanel Name="Converting">
        <TextBlock Foreground="{StaticResource Muted}" Text="在下方选择导出格式。"/>
       </StackPanel>
-      <StackPanel Name="QualityPanel">
-       <CheckBox Name="PreserveJpeg" Margin="0,10,0,0" IsChecked="True" Content="保留 JPG 原始压缩质量"
-                 Checked="JpegOptionChanged" Unchecked="JpegOptionChanged"
-                 ToolTip="编辑后的 JPG 按原图估算质量重新编码。&#10;无法识别时使用手动质量值。"/>
-       <StackPanel Name="ManualQuality">
-        <DockPanel Margin="0,10,0,2">
-         <TextBox DockPanel.Dock="Right" Name="QualityValue" Width="68" TextAlignment="Center"
-                  Padding="3,0" VerticalContentAlignment="Center" ToolTip="精确输入 1 到 100 的整数" AutomationProperties.Name="压缩质量"/>
-         <TextBlock Text="压缩质量" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
-        </DockPanel>
-        <Slider Name="Quality" Orientation="Horizontal" Minimum="1" Maximum="100" Value="100"
-                SmallChange="1" LargeChange="10" ValueChanged="QualityChanged" AutomationProperties.Name="压缩质量"/>
-       </StackPanel>
-       <TextBlock Name="QualityHint" Style="{StaticResource Label}" Margin="0,6,0,0"/>
-      </StackPanel>
       <StackPanel Name="Removing">
        <UniformGrid Columns="3" Margin="-2,0">
         <RadioButton Name="SolidBackground" Content="纯色去底" ToolTip="从四角自动取色，移除整张图中的相近颜色。" IsChecked="True" Checked="ModeChanged"/>
@@ -255,6 +240,21 @@
        </StackPanel>
        <TextBlock Name="MarkHint" Style="{StaticResource Label}" Margin="0,8,0,8"/>
        <Button Name="EraseMarks" Content="清空标记" Click="ClearMarks"/>
+      </StackPanel>
+      <StackPanel Name="QualityPanel">
+       <CheckBox Name="PreserveJpeg" Margin="0,10,0,0" IsChecked="True" Content="保留 JPG 原始压缩质量"
+                 Checked="JpegOptionChanged" Unchecked="JpegOptionChanged"
+                 ToolTip="编辑后的 JPG 按原图估算质量重新编码。&#10;无法识别时使用手动质量值。"/>
+       <StackPanel Name="ManualQuality">
+        <DockPanel Margin="0,10,0,2">
+         <TextBox DockPanel.Dock="Right" Name="QualityValue" Width="68" TextAlignment="Center"
+                  Padding="3,0" VerticalContentAlignment="Center" ToolTip="精确输入 1 到 100 的整数" AutomationProperties.Name="压缩质量"/>
+         <TextBlock Text="压缩质量" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+        </DockPanel>
+        <Slider Name="Quality" Orientation="Horizontal" Minimum="1" Maximum="100" Value="100"
+                SmallChange="1" LargeChange="10" ValueChanged="QualityChanged" AutomationProperties.Name="压缩质量"/>
+       </StackPanel>
+       <TextBlock Name="QualityHint" Style="{StaticResource Label}" Margin="0,6,0,0"/>
       </StackPanel>
       <Button Content="应用到队列" Click="Apply" Style="{StaticResource Primary}" Name="Commit" Margin="0,14,0,0"/>
      </StackPanel>

@@ -1203,6 +1203,28 @@ class Smoke
             CheckEstimate("预计导出",second);
             Toggle(preserve);
             CheckEstimate("预计导出",Processor.Save(second,[],new Output(Output.Original,73,false),other));
+            foreach(int tool in new[]{1,3,4})
+            {
+                tools.SelectedIndex=tool;
+                var previousFormat=combo.SelectedItem;
+                ChooseFormat(Output.Original);
+                Check(preserve.IsVisible&&qualityInput.IsVisible&&resizeQuality.IsVisible,$"tool {tool} manual JPEG controls");
+                Toggle(preserve);win.UpdateLayout();
+                Check(preserve.IsVisible&&!qualityInput.IsVisible&&!resizeQuality.IsVisible,$"tool {tool} preserve JPEG");
+                Toggle(preserve);win.UpdateLayout();
+                qualityInput.Text="62";
+                Check(resizeQuality.Value==62,$"tool {tool} JPEG input");
+                CheckEstimate("预计导出",Processor.Save(second,[],new Output(Output.Original,62,false),other));
+                ChooseFormat("PNG");
+                Check(!preserve.IsVisible&&!qualityInput.IsVisible&&!resizeQuality.IsVisible,$"tool {tool} lossless format");
+                ChooseFormat("WEBP");
+                resizeQuality.Value=81;
+                Check(qualityInput.IsVisible&&qualityInput.Text=="81"&&!preserve.IsVisible,$"tool {tool} WebP slider");
+                CheckEstimate("预计导出",Processor.Save(second,[],new Output("WEBP",81,false),other));
+                combo.SelectedItem=previousFormat;
+            }
+            tools.SelectedIndex=2;
+            qualityInput.Text="73";
             var manualFolder=Directory.CreateDirectory(Path.Combine(folder,"manualQuality")).FullName;
             var manualExport=(Task)typeof(MainWindow).GetMethod("ExportToFolder",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(win,[new[]{((QueueEntry)boxes.Items[0]).File},manualFolder])!;
             Finish();manualExport.GetAwaiter().GetResult();
