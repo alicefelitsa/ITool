@@ -1176,7 +1176,8 @@ class Smoke
             }
             qualityInput.Text="73";
             tools.SelectedIndex=2;win.UpdateLayout();
-            Check(resizeQuality.IsVisible&&preserve.IsChecked==false&&qualityInput.Text=="73","resize JPEG manual setting shared with conversion");
+            Check(!resizeQuality.IsVisible&&preserve.IsChecked==true&&qualityInput.Text=="100","conversion independent from resize JPEG quality");
+            Toggle(preserve);win.UpdateLayout();
             ChooseFormat("WEBP");
             qualityInput.Text="78";
             Check(qualityInput.IsVisible&&resizeQuality.Value==78,"WebP quality input");
@@ -1198,15 +1199,17 @@ class Smoke
             Check((string)combo.SelectedItem=="PNG"&&!qualityInput.IsVisible,"menu keeps user selected PNG");
             CheckEstimate("预计导出",Processor.Save(second,[],new Output("PNG",78),other));
             ChooseFormat(Output.Original);
-            qualityInput.Text="73";
+            qualityInput.Text="69";
             Toggle(preserve);
             CheckEstimate("预计导出",second);
             Toggle(preserve);
-            CheckEstimate("预计导出",Processor.Save(second,[],new Output(Output.Original,73,false),other));
+            CheckEstimate("预计导出",Processor.Save(second,[],new Output(Output.Original,69,false),other));
             foreach(int tool in new[]{1,3,4})
             {
                 tools.SelectedIndex=tool;
                 var previousFormat=combo.SelectedItem;
+                Check(preserve.IsChecked==true&&qualityInput.Text=="100",$"tool {tool} independent defaults");
+                Toggle(preserve);
                 ChooseFormat(Output.Original);
                 Check(preserve.IsVisible&&qualityInput.IsVisible&&resizeQuality.IsVisible,$"tool {tool} manual JPEG controls");
                 Toggle(preserve);win.UpdateLayout();
@@ -1218,18 +1221,26 @@ class Smoke
                 ChooseFormat("PNG");
                 Check(!preserve.IsVisible&&!qualityInput.IsVisible&&!resizeQuality.IsVisible,$"tool {tool} lossless format");
                 ChooseFormat("WEBP");
-                resizeQuality.Value=81;
-                Check(qualityInput.IsVisible&&qualityInput.Text=="81"&&!preserve.IsVisible,$"tool {tool} WebP slider");
-                CheckEstimate("预计导出",Processor.Save(second,[],new Output("WEBP",81,false),other));
+                resizeQuality.Value=81+tool;
+                Check(qualityInput.IsVisible&&qualityInput.Text==(81+tool).ToString()&&!preserve.IsVisible,$"tool {tool} WebP slider");
+                CheckEstimate("预计导出",Processor.Save(second,[],new Output("WEBP",81+tool,false),other));
                 combo.SelectedItem=previousFormat;
+                if(tool==3)Toggle(preserve);
             }
-            tools.SelectedIndex=2;
-            qualityInput.Text="73";
+            int[] expectedQuality=[73,82,69,84,85];
+            foreach(int tool in new[]{4,0,3,1,2})
+            {
+                tools.SelectedIndex=tool;win.UpdateLayout();
+                Check(resizeQuality.Value==expectedQuality[tool]&&qualityInput.Text==expectedQuality[tool].ToString()&&
+                    preserve.IsChecked==(tool==3)&&qualityInput.IsVisible==(tool!=3),$"independent quality restored {tool}");
+                CheckEstimate("预计导出",Processor.Save(second,[],new Output((string)combo.SelectedItem,expectedQuality[tool],tool==3),other));
+            }
             var manualFolder=Directory.CreateDirectory(Path.Combine(folder,"manualQuality")).FullName;
             var manualExport=(Task)typeof(MainWindow).GetMethod("ExportToFolder",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(win,[new[]{((QueueEntry)boxes.Items[0]).File},manualFolder])!;
             Finish();manualExport.GetAwaiter().GetResult();
             using(var manualResult=new MagickImage(Directory.GetFiles(manualFolder).Single()))
-                Check(manualResult.Quality==73&&manualResult.Width==600,"quality input used for JPEG export");
+                Check(manualResult.Quality==69&&manualResult.Width==600,"restored conversion quality used for JPEG export");
+            Toggle(preserve);
             tools.SelectedIndex=0;
             Toggle(preserve);
             ((QueueEntry)boxes.Items[0]).IsChecked=true;
@@ -1289,6 +1300,8 @@ class Smoke
             combo.SelectedItem=Output.Original;
             Check(!Enabled("Quality"),"original PNG ignores lossy quality");
             ((QueueEntry)boxes.Items[1]).IsChecked=true;
+            Check(Enabled("Quality")&&preserve.IsChecked==false&&resizeQuality.Value==82,"crop retains manual JPEG after queue change");
+            Toggle(preserve);
             Check(!Enabled("Quality"),"unmodified mixed original bypasses quality");
             ((QueueEntry)boxes.Items[1]).IsChecked=false;
             ChooseAspect(0);
@@ -1314,7 +1327,7 @@ class Smoke
             Check(widthInput.Text=="233","compare preserves pending resize");
             tools.SelectedIndex=2;
             ChooseFormat("ICO");
-            var icoEstimate=Processor.Save(path,[],new Output("ICO",73),other);
+            var icoEstimate=Processor.Save(path,[],new Output("ICO",69),other);
             CheckEstimate("预计导出",icoEstimate);
             Check(Width()==400,"conversion estimate ignores pending resize");
             Click("Commit");
@@ -1375,9 +1388,9 @@ class Smoke
             tools.SelectedIndex=3;
             Check((string)combo.SelectedItem=="JPG","cutout tool keeps format after resize change");
             combo.SelectedItem="WEBP";
-            CheckEstimate("预计导出",Processor.Save(path,[],new Output("WEBP",75),other));
+            CheckEstimate("预计导出",Processor.Save(path,[],new Output("WEBP",84),other));
             ((System.Windows.Controls.Slider)win.FindName("Tolerance")).Value=35;
-            var expectedCutout=Processor.Save(path,[new Cutout(0,Colors.White,35)],new Output("PNG",75),other);
+            var expectedCutout=Processor.Save(path,[new Cutout(0,Colors.White,35)],new Output("PNG",84),other);
             CheckEstimate("去底后 PNG",expectedCutout);
             Check((string)combo.SelectedItem=="WEBP","estimate preserves format before cutout");
             Click("Commit");
@@ -1393,11 +1406,13 @@ class Smoke
             Check((string)combo.SelectedItem=="JPG","nested cutout undo format JPG");
             Click("Back");
             Check((string)combo.SelectedItem=="WEBP","first cutout undo format WebP");
+            Check(resizeQuality.Value==84&&preserve.IsChecked==true,"cutout undo keeps quality");
             tools.SelectedIndex=2;
             Click("Forward");
             Check((string)combo.SelectedItem=="TIFF","conversion tool keeps format on cutout redo");
             tools.SelectedIndex=3;
             Check((string)combo.SelectedItem=="PNG","cutout redo format PNG");
+            Check(resizeQuality.Value==84&&preserve.IsChecked==true,"cutout redo keeps quality");
             tools.SelectedIndex=0;
             Check((string)combo.SelectedItem=="WEBP","resize tool keeps WebP after cutout history");
             widthInput.Text="100";

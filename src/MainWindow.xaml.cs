@@ -216,18 +216,27 @@ public partial class MainWindow : Window
 
     void JpegOptionChanged(object sender,RoutedEventArgs e)
     {
-        if(!ready)return;
+        if(!RememberOutput())return;
         UpdatePanels();
         if(encoded&&!busy)Refresh(preview:true);
     }
 
     const int CutoutTool=3;
-    readonly Dictionary<int,string> toolFormats=new();
+    readonly Dictionary<int,Output> toolOutputs=new();
+    bool restoringOutput;
+    Output OutputFor(int tool)=>toolOutputs.TryGetValue(tool,out var output)?output:new Output(Output.Original,100);
+
+    bool RememberOutput()
+    {
+        if(!ready||restoringOutput||Tools.SelectedIndex<0||Format.SelectedItem is not string)return false;
+        toolOutputs[Tools.SelectedIndex]=Settings;
+        return true;
+    }
 
     void SetCutoutFormat(string format)
     {
         // Undo and redo can be invoked from another tool.
-        toolFormats[CutoutTool]=format;
+        toolOutputs[CutoutTool]=OutputFor(CutoutTool) with {Format=format};
         if(Tools.SelectedIndex==CutoutTool)Format.SelectedItem=format;
     }
 
@@ -245,14 +254,23 @@ public partial class MainWindow : Window
         // Keep the queue header and filenames aligned when single-image mode hides the checkboxes.
         Queue.Tag=SelectAllButton.Visibility=Tools.SelectedIndex is 1 or 4?Visibility.Hidden:Visibility.Visible;
         Batch.Visibility=Show(Tools.SelectedIndex is not (1 or 4));
-        Format.SelectedItem=toolFormats.GetValueOrDefault(Tools.SelectedIndex,Output.Original);
+        qualityDelay.Stop();
+        var output=OutputFor(Tools.SelectedIndex);
+        // Restore all three controls before estimating or remembering any change.
+        restoringOutput=true;
+        try
+        {
+            Format.SelectedItem=output.Format;
+            Quality.Value=output.Quality;
+            PreserveJpeg.IsChecked=output.PreserveJpegQuality;
+        }
+        finally { restoringOutput=false; }
         UpdateState();
         if(encoded||original)Refresh();
     }
     void FormatChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(!ready||Tools.SelectedIndex<0||Format.SelectedItem is not string format)return;
-        toolFormats[Tools.SelectedIndex]=format;
+        if(!RememberOutput())return;
         UpdatePanels();
         if(encoded&&Tools.SelectedIndex==2)Refresh(preview:true);
     }
@@ -261,6 +279,7 @@ public partial class MainWindow : Window
     readonly System.Windows.Threading.DispatcherTimer qualityDelay=new(){Interval=TimeSpan.FromMilliseconds(220)};
     void QualityChanged(object s,RoutedPropertyChangedEventArgs<double> e)
     {
+        if(!RememberOutput())return;
         qualityDelay.Stop();
         UpdateEstimate();
         if(encoded&&!busy)
